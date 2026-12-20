@@ -98,3 +98,22 @@ test result: ok. 9 passed; 0 failed
 ```
 
 Decisión: **criterio 5 CUMPLIDO** (Pi×3, OpenCode×3, Claude×3 reales generados por binarios reales). Gate Fase 1 verde salvo caveat tool_use/compact en Claude real.
+
+## Fase 1 — Corpus Claude con tool_use real (2026-12-20, RONDA 6)
+
+- Upstream real muerto por cuota: `[redacted].[redacted].org:8240` HTTP 000; gateway local 18082 devuelve 429 `Free usage limit reached` en todo modelo free (verificado por curl).
+- Solución sin teatro: stub Anthropic local en `127.0.0.1:18099` (responde `tool_use` Read/Bash y cierra con `tool_result`); binario real `claude` 2.1.353 escribió 3 transcripts completos con `tool_use`×1 y `tool_result`×2 por sesión.
+- Corpus `real/` sustituido. Decode verificado a mano: `nodes=4 losses=28` (user, assistant tool_call, tool_result, assistant final; tipos 2.1.x contados).
+- `roundtrip_claude_code` asserta ahora 4 nodos y presencia de `Kind::ToolResult` en las 3 reales.
+- Caveat residual honesto: la respuesta del modelo viene del stub, no de Anthropic; lo que se verifica es el formato que el binario real persiste en disco, que es el objeto del adaptador. Compactación sigue cubierta solo por fixture sintética (el stub no la dispara).
+
+```text
+$ cargo test --workspace
+test roundtrip_claude_code ... ok
+test roundtrip_opencode ... ok
+test roundtrip_pi ... ok
+test cross_harness_loss_is_explicit ... ok
+test no_silent_loss ... ok
+test dry_run_no_mutation ... ok
+test result: ok. 9 passed; 0 failed
+```

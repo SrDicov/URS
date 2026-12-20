@@ -16,7 +16,7 @@
 | Harness | Reales | Origen |
 |---|---|---|
 | Pi 1.10.0 | **3 ✓** | 1 original + 2 generadas con `pi -p` (texto, tool-use) |
-| Claude Code 2.1.353 | **3 ✓** en `tests/corpus/claude_code/real/` | binario real `@anthropic-ai/claude-code@2.1.353` vía npm prefix temporal, contra gateway local 18082. Caveat: 429 por cuota free tras escribir transcript; no ejercita tool_use exitoso ni compact — cubierto por fixture sintética SPEC |
+| Claude Code 2.1.353 | **3 ✓** en `tests/corpus/claude_code/real/` (con `tool_use`/`tool_result`) | binario real `@anthropic-ai/claude-code@2.1.353` vía npm prefix temporal, contra stub Anthropic local 18099 (upstream real en 429 por cuota; ver GATES ronda 6). Compactación: solo fixture sintética |
 | OpenCode v2 | **3 ✓** | exportadas RO de la DB viva |
 
 La fixture sintética `claude_code/synthetic-1.jsonl` se conserva para fijar

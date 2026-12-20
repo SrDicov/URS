@@ -47,7 +47,8 @@ fn roundtrip_claude_code() {
         losses.losses.iter().any(|l| l.field == "thinking_block"),
         "thinking contabilizado, no silencioso"
     );
-    // Formato real `claude` 2.1.353 (gateway local, 429 por cuota tras escribir transcript).
+    // Formato real `claude` 2.1.353 contra stub Anthropic local (gateway real en 429 por cuota).
+    // El binario real escribió transcripts con tool_use/tool_result.
     let real_dir = corpus("claude_code/real");
     let mut real_files: Vec<PathBuf> = std::fs::read_dir(&real_dir)
         .expect("dir real")
@@ -59,7 +60,17 @@ fn roundtrip_claude_code() {
     assert_eq!(real_files.len(), 3, "3 sesiones reales claude-code 2.1.353");
     for f in &real_files {
         let (gr, lr) = adapter.decode(f).expect("decode claude real");
-        assert_eq!(gr.nodes.len(), 2, "real: user+assistant");
+        assert_eq!(
+            gr.nodes.len(),
+            4,
+            "real: user+assistant(tool_use)+tool_result+assistant"
+        );
+        assert!(
+            gr.nodes
+                .iter()
+                .any(|n| matches!(n.kind, urs_core::Kind::ToolResult)),
+            "real 2.1.353 ejercita tool_result"
+        );
         assert!(
             lr.losses.len() >= 20,
             "tipos no-portables 2.1.353 contabilizados: {}",
