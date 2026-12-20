@@ -19,3 +19,43 @@ Invariante: cero regresiones (repo nuevo), cero pérdida silenciosa, fuente nunc
   - `encode_never_writes_source` → mtime de fuente intacto.
   - CLI: `decode` → `nodes=34 losses=14`; `encode --dry-run` → staging, 35 líneas (header+34).
 - Decisión: **parcial**. Falta: adaptador Claude Code (sin corpus), OpenCode (DB es v2), `cross_harness_loss_is_explicit` y `dry_run_no_mutation` con strace. Ver `docs/STATUS.md`.
+
+## Fase 1 — Claude + OpenCode + tests de gate (2026-12-20, RONDA 2)
+
+Evidencia (comando + salida):
+
+```text
+$ cargo test --workspace
+test tests::validate_ok_and_gaps ... ok
+test roundtrip_claude_code ... ok
+test roundtrip_opencode ... ok
+test roundtrip_pi ... ok
+test no_silent_loss_thinking_counted ... ok
+test encode_never_writes_source ... ok
+test cross_harness_loss_is_explicit ... ok
+test no_silent_loss ... ok
+test dry_run_no_mutation ... ok
+test result: ok. 9 passed; 0 failed
+
+$ cargo clippy --workspace --all-targets -- -D warnings
+    Finished `dev` profile (limpio)
+
+$ cargo run -q -p urs-cli -- --help
+urs — Unified Resumable Session
+  urs decode <pi|claude-code|opencode> <session-path> --out <urs-dir>
+  urs encode <pi|claude-code|opencode> <urs-dir> --out <native-out> [--dry-run|--yes]
+  urs inspect <urs-dir>
+```
+
+Corpus (criterio 5):
+
+- OpenCode v2: **3 sesiones reales** exportadas RO desde la DB viva a `tests/corpus/opencode/*.db` (ses_d6a8bca2…, ses_da2050e…, ses_d6a6654…).
+- Pi: 1 sesión real (en host solo hay 1). Petición documentada en `docs/STATUS.md`.
+- Claude Code: **0 sesiones reales en el host** (`claude` NOT_INSTALLED, `~/.claude/` inexistente). `tests/corpus/claude_code/synthetic-1.jsonl` es fixture **sintética desde SPEC público**, marcada en `SYNTHETIC_FIXTURE.json`. Petición en `docs/STATUS.md`. `roundtrip_claude_code` valida el mapeo contra SPEC, no contra formato real de Anthropic.
+
+Correcciones de datos durante la ronda (no teatro):
+
+- `content[]` de mensajes OpenCode assistant viene vacío en DB v2 real; la verdad vive en `session_part`. El adaptador fusiona part `tool` → bloque `tool_call` con `text`=salida.
+- Salida de herramienta se persiste en `state.content[]` al encodear para round-trip estable.
+
+Decisión: **gate de tests VERDE (9/9)**. Criterio 5 (3 reales/harness) **no cumplido** para Pi×2 y Claude×3: bloqueado por corpus inexistente en host, petición formal en STATUS.
