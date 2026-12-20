@@ -2,6 +2,8 @@
 //!
 //! Invariante: ningún descarte sin asiento en `LossAccounting`.
 
+pub mod claude_code;
+pub mod opencode;
 pub mod pi;
 
 use serde::{Deserialize, Serialize};

@@ -20,6 +20,14 @@ impl Default for PiAdapter {
     }
 }
 
+pub fn parse_iso_ms_pub(s: &str) -> i64 {
+    parse_iso_ms(s)
+}
+
+pub fn ms_to_iso_pub(ms: i64) -> String {
+    ms_to_iso(ms)
+}
+
 fn parse_iso_ms(s: &str) -> i64 {
     // Formato Pi: 2026-12-20T22:55:49.793Z — parse manual, sin dependencia `time`.
     // ponytail: parser ISO mínimo para el formato exacto de Pi, upgrade = crate `time` si aparece otro formato
