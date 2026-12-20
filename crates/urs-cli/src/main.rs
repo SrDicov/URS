@@ -1,14 +1,16 @@
 use std::path::PathBuf;
 use std::process::exit;
+use urs_core::antigravity::AntigravityAdapter;
 use urs_core::claude_code::ClaudeCodeAdapter;
+use urs_core::deepseek::DeepSeekAdapter;
 use urs_core::opencode::OpenCodeAdapter;
 use urs_core::pi::PiAdapter;
 use urs_core::{Adapter, read_graph, write_graph};
 
 const HELP: &str = "urs — Unified Resumable Session
 uso:
-  urs decode <pi|claude-code|opencode> <session-path> --out <urs-dir>
-  urs encode <pi|claude-code|opencode> <urs-dir> --out <native-out> [--dry-run|--yes]
+  urs decode <pi|claude-code|opencode|antigravity|deepseek> <session-path> --out <urs-dir>
+  urs encode <pi|claude-code|opencode|antigravity|deepseek> <urs-dir> --out <native-out> [--dry-run|--yes]
   urs inspect <urs-dir>
   urs --help
 encode escribe solo en staging (--out). --yes reserva install futuro (Fase 2).
@@ -32,6 +34,8 @@ fn main() {
                 "pi" => PiAdapter::new().decode(&src),
                 "claude-code" => ClaudeCodeAdapter::new().decode(&src),
                 "opencode" => OpenCodeAdapter::new().decode(&src),
+                "antigravity" => AntigravityAdapter::new().decode(&src),
+                "deepseek" => DeepSeekAdapter::new().decode(&src),
                 _ => {
                     eprintln!(
                         "harness no soportado en Fase 1: {harness} (pi|claude-code|opencode)"
@@ -86,6 +90,8 @@ fn main() {
                         "pi" => PiAdapter::new().encode(&graph, &out),
                         "claude-code" => ClaudeCodeAdapter::new().encode(&graph, &out),
                         "opencode" => OpenCodeAdapter::new().encode(&graph, &out),
+                        "antigravity" => AntigravityAdapter::new().encode(&graph, &out),
+                        "deepseek" => DeepSeekAdapter::new().encode(&graph, &out),
                         _ => {
                             eprintln!("harness no soportado en Fase 1: {harness}");
                             exit(2);

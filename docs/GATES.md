@@ -129,3 +129,39 @@ test result: ok. 9 passed; 0 failed
 $ cargo test --workspace
 test result: ok. 12 passed; 0 failed
 ```
+
+## Fase 3 (parcial) — Antigravity + DeepSeek Harness (2026-12-20, RONDA 9)
+
+Pedido del usuario: Antigravity <-> OpenCode <-> DeepSeek Harness.
+
+Verificado contra disco real (agy 1.6.1, 523M en conversations/):
+- Antigravity: texto legible en `brain/<uuid>/.system_generated/logs/transcript.jsonl`
+  (USER_INPUT/PLANNER_RESPONSE/GENERIC/SYSTEM_MESSAGE/CHECKPOINT). El `.db` Protobuf
+  no trae texto (solo IDs). Corpus: 117 lineas validas de la sesion [redacted].
+- DSH v4: `session.v4.jsonl.zstd` con header version 4 y seq contiguo; contrato
+  legible en `~/Proyectos/deepseek-harness/packages/session/session-format-v3-to-v4/src/relationships.ts`.
+  Grid: system/message protegido primero, tool/call espejo exacto, surfaceOp append.
+
+Implementado (`adapter/antigravity`, `adapter/deepseek`):
+- antigravity.rs: decode transcript -> nodos (thinking contado); encode staging
+  transcript.jsonl. NO escribe `~/.gemini/` (Protobuf+synopsys+jetbox pendientes de oraculo).
+- deepseek.rs: decode zstd via CLI `zstd` del sistema (sin dep nueva); encode v4
+  valido por construccion + system fijo inicial + session/end-seed final.
+- opencode.rs: ahora cuenta `actor_role=system` degradado al encodear.
+
+Tests nuevos (`cross_fase3.rs`, 5): roundtrip_antigravity (117 nodos),
+roundtrip_deepseek, cross antigravity<->opencode<->deepseek (ambas direcciones),
+no-mutacion de fuentes, estructura v4 (header/seq/end-seed) con `zstd -dc` real.
+
+```text
+$ cargo test --workspace
+test result: ok. 17 passed; 0 failed
+$ cargo clippy --workspace --all-targets -- -D warnings  (limpio)
+$ cargo build --workspace | grep -c warning  ->  0
+```
+
+Caveats honestos:
+- Antigravity encode = staging, no instalable en `~/.gemini/` todavia:
+  un nativo que `agy -c` reanude exige Protobuf real + summaries, Fase 3 completa.
+- DSH encode no registra en `workspace.json` (install real con app cerrada fria).
+- CLI verificado: decode antigravity nodes=117; encode deepseek -> decode nodes=118 (+system fijo).
