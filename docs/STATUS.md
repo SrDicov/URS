@@ -17,8 +17,8 @@ El criterio 5 exige mínimo 3 sesiones reales por harness. En este host:
 
 | Harness | Reales disponibles | Falta |
 |---|---|---|
-| Pi 1.10.0 | 1 (`tests/corpus/pi/2026-12-20T22-55-49-793Z_*.jsonl`) | 2 sesiones reales más (ideal: una con branching, una con tool_result error) |
-| Claude Code | 0 (`claude` NOT_INSTALLED, `~/.claude/` no existe) | instalar `claude` y proveer 3 `.jsonl` de `~/.claude/projects/<cwd>/` (una texto, una tool_use, una con compact) |
+| Pi 1.10.0 | **3 ✓** (1 original 253K + 2 generadas con `pi -p` 2026-12-20: texto puro y tool-use `read`; aserción `v.len()==3` en test) | nada |
+| Claude Code | 0 (`claude` NOT_INSTALLED en todo el host — búsqueda exhaustiva `/home/user` + `/mnt/disk`, sin `~/.claude/`) | **instalar `claude` CLI (requiere permiso; prompt §1.4)** y proveer 3 `.jsonl` de `~/.claude/projects/<cwd>/` |
 | OpenCode v2 | 3 ✓ (exportadas RO de la DB viva) | nada |
 
 Hasta recibir ese corpus, `roundtrip_claude_code` corre sobre fixture sintética

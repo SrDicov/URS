@@ -59,3 +59,22 @@ Correcciones de datos durante la ronda (no teatro):
 - Salida de herramienta se persiste en `state.content[]` al encodear para round-trip estable.
 
 Decisión: **gate de tests VERDE (9/9)**. Criterio 5 (3 reales/harness) **no cumplido** para Pi×2 y Claude×3: bloqueado por corpus inexistente en host, petición formal en STATUS.
+
+## Fase 1 — Corpus Pi ×3 real (2026-12-20, RONDA 4)
+
+- `pi -p --model op-unlimited/muse-ember-1.1-free` generó 2 sesiones reales nuevas (texto puro 7,0K y tool-use `read` 8,2K) en `--session-dir` temporal; copiadas a `tests/corpus/pi/`. Total Pi = 3 reales.
+- `roundtrip_pi` y `encode_never_writes_source` ahora iteran las 3 con aserción `len==3`.
+- Claude: búsqueda exhaustiva sin resultados. Instalar requiere permiso explícito (prompt §1.4): **bloqueado, pendiente usuario**.
+
+```text
+$ cargo test --workspace
+test roundtrip_pi ... ok
+test roundtrip_claude_code ... ok
+test roundtrip_opencode ... ok
+test cross_harness_loss_is_explicit ... ok
+test no_silent_loss ... ok
+test dry_run_no_mutation ... ok
+test result: ok. 9 passed; 0 failed
+```
+
+Decisión: criterio 5 cumplido para Pi y OpenCode. Claude sigue bloqueado.
