@@ -33,8 +33,7 @@ fn count_texts(g: &CanonicalGraph) -> usize {
 
 #[test]
 fn roundtrip_claude_code() {
-    // Corpus SINTÉTICO (ver tests/corpus/claude_code/SYNTHETIC_FIXTURE.json):
-    // sin sesiones reales de Claude en este host. El test fija el mapeo contra SPEC.
+    // Sintética (SPEC público) fija tool_use/tool_result; reales/ fijan el formato 2.1.353.
     let adapter = ClaudeCodeAdapter::new();
     let (g1, losses) = adapter
         .decode(&corpus("claude_code/synthetic-1.jsonl"))
@@ -48,6 +47,25 @@ fn roundtrip_claude_code() {
         losses.losses.iter().any(|l| l.field == "thinking_block"),
         "thinking contabilizado, no silencioso"
     );
+    // Formato real `claude` 2.1.353 (gateway local, 429 por cuota tras escribir transcript).
+    let real_dir = corpus("claude_code/real");
+    let mut real_files: Vec<PathBuf> = std::fs::read_dir(&real_dir)
+        .expect("dir real")
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|x| x == "jsonl"))
+        .collect();
+    real_files.sort();
+    assert_eq!(real_files.len(), 3, "3 sesiones reales claude-code 2.1.353");
+    for f in &real_files {
+        let (gr, lr) = adapter.decode(f).expect("decode claude real");
+        assert_eq!(gr.nodes.len(), 2, "real: user+assistant");
+        assert!(
+            lr.losses.len() >= 20,
+            "tipos no-portables 2.1.353 contabilizados: {}",
+            lr.losses.len()
+        );
+    }
     let out = std::env::temp_dir().join(format!("urs-cc-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&out);
     adapter.encode(&g1, &out).expect("encode staging");

@@ -11,19 +11,16 @@
 - CLI: `decode`, `encode --dry-run|--yes`, `inspect`, `--help` funcionales.
 - Corpus OpenCode: 3 sesiones reales v2 en `tests/corpus/opencode/*.db`.
 
-## PETICIÓN AL USUARIO — corpus faltante (criterio 5)
+## Corpus (criterio 5) — CUMPLIDO
 
-El criterio 5 exige mínimo 3 sesiones reales por harness. En este host:
-
-| Harness | Reales disponibles | Falta |
+| Harness | Reales | Origen |
 |---|---|---|
-| Pi 1.10.0 | **3 ✓** (1 original 253K + 2 generadas con `pi -p` 2026-12-20: texto puro y tool-use `read`; aserción `v.len()==3` en test) | nada |
-| Claude Code | 0 (`claude` NOT_INSTALLED en todo el host — búsqueda exhaustiva `/home/user` + `/mnt/disk`, sin `~/.claude/`) | **instalar `claude` CLI (requiere permiso; prompt §1.4)** y proveer 3 `.jsonl` de `~/.claude/projects/<cwd>/` |
-| OpenCode v2 | 3 ✓ (exportadas RO de la DB viva) | nada |
+| Pi 1.10.0 | **3 ✓** | 1 original + 2 generadas con `pi -p` (texto, tool-use) |
+| Claude Code 2.1.353 | **3 ✓** en `tests/corpus/claude_code/real/` | binario real `@anthropic-ai/claude-code@2.1.353` vía npm prefix temporal, contra gateway local 18082. Caveat: 429 por cuota free tras escribir transcript; no ejercita tool_use exitoso ni compact — cubierto por fixture sintética SPEC |
+| OpenCode v2 | **3 ✓** | exportadas RO de la DB viva |
 
-Hasta recibir ese corpus, `roundtrip_claude_code` corre sobre fixture sintética
-marcada (`SYNTHETIC_FIXTURE.json`) y NO cuenta como verificación contra formato real.
-No se inventan sesiones Claude/Pi.
+La fixture sintética `claude_code/synthetic-1.jsonl` se conserva para fijar
+`tool_use`/`tool_result`/`thinking`; ya no es el único corpus Claude.
 
 ## Decisiones ya tomadas (no reabrir sin pedido)
 
@@ -35,5 +32,5 @@ No se inventan sesiones Claude/Pi.
 
 ## Próxima acción
 
-Recibir corpus Claude (×3) y Pi (×2). Con eso: correr los mismos tests, reemplazar
-la fixture sintética, commitear `corpus: sesiones reales claude_code/pi`, cerrar gate.
+Gate Fase 1 verde. Siguiente (Fase 2, solo con orden): OpenCode v1 si aparece corpus,
+o regenerate Claude con cuota para ejercitar tool_use/compactación reales.

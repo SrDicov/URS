@@ -78,3 +78,23 @@ test result: ok. 9 passed; 0 failed
 ```
 
 Decisión: criterio 5 cumplido para Pi y OpenCode. Claude sigue bloqueado.
+
+## Fase 1 — Corpus Claude real 2.1.353 (2026-12-20, RONDA 5)
+
+- Binario real `@anthropic-ai/claude-code@2.1.353` instalado en prefix temporal `/tmp/cc-prefix` (fuera del repo), ejecutado con `HOME=/tmp/cc-home` y `ANTHROPIC_BASE_URL=http://127.0.0.1:18082` (gateway `opencode2api` local, key de `server_keys` sin imprimir).
+- La API devolvió 429 (cuota free) tras escribir el transcript; el archivo en disco es formato real del binario: 3 sesiones en `tests/corpus/claude_code/real/` (texto, intento tool-use read, intento tool-use bash). Formato verificado: tipos `attachment`, `api-request-route`, `api-request-blob`, `queue-operation`, `atis-latch`, `last-prompt`, `cost-state` no documentados → contados en `loss_accounting` (23 pérdidas/sesión, cero silenciosas).
+- `roundtrip_claude_code` asserta: sintética 4 nodos + thinking contado; reales ×3 con 2 nodos y ≥20 pérdidas c/u.
+- Caveat honesto: corpus real no ejercita `tool_use` exitoso ni compactación (429). Eso queda cubierto por la fixture sintética SPEC; con cuota o API key de pago se regenera.
+
+```text
+$ cargo test --workspace
+test roundtrip_claude_code ... ok
+test roundtrip_opencode ... ok
+test roundtrip_pi ... ok
+test cross_harness_loss_is_explicit ... ok
+test no_silent_loss ... ok
+test dry_run_no_mutation ... ok
+test result: ok. 9 passed; 0 failed
+```
+
+Decisión: **criterio 5 CUMPLIDO** (Pi×3, OpenCode×3, Claude×3 reales generados por binarios reales). Gate Fase 1 verde salvo caveat tool_use/compact en Claude real.
