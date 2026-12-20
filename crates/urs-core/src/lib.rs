@@ -2,7 +2,9 @@
 //!
 //! Invariante: ningún descarte sin asiento en `LossAccounting`.
 
+pub mod antigravity;
 pub mod claude_code;
+pub mod deepseek;
 pub mod opencode;
 pub mod pi;
 
