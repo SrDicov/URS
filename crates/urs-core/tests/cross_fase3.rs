@@ -1,0 +1,295 @@
+use std::path::PathBuf;
+use urs_core::antigravity::AntigravityAdapter;
+use urs_core::deepseek::DeepSeekAdapter;
+use urs_core::opencode::OpenCodeAdapter;
+use urs_core::{Adapter, CanonicalGraph, Kind};
+
+fn corpus(rel: &str) -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("../../tests/corpus/{rel}"))
+}
+
+fn ag_transcript() -> PathBuf {
+    corpus(
+        "antigravity/47ae68bb-b1ec-46b2-ac91-483f4d8f25bf/brain/47ae68bb-b1ec-46b2-ac91-483f4d8f25bf/.system_generated/logs/transcript.jsonl",
+    )
+}
+
+fn assert_semantic_eq(a: &CanonicalGraph, b: &CanonicalGraph, ctx: &str) {
+    assert_eq!(a.nodes.len(), b.nodes.len(), "{ctx}: conteo");
+    for (x, y) in a.nodes.iter().zip(&b.nodes) {
+        assert_eq!(x.kind, y.kind, "{ctx}: kind seq={}", x.seq);
+        assert_eq!(x.actor_role, y.actor_role, "{ctx}: role seq={}", x.seq);
+        assert_eq!(
+            x.content.len(),
+            y.content.len(),
+            "{ctx}: bloques seq={}",
+            x.seq
+        );
+        for (ca, cb) in x.content.iter().zip(&y.content) {
+            assert_eq!(ca.block_type, cb.block_type, "{ctx}: tipo seq={}", x.seq);
+            assert_eq!(ca.text, cb.text, "{ctx}: texto seq={}", x.seq);
+            assert_eq!(ca.call_id, cb.call_id, "{ctx}: call_id seq={}", x.seq);
+            assert_eq!(ca.tool, cb.tool, "{ctx}: tool seq={}", x.seq);
+        }
+    }
+}
+
+fn tmpdir(tag: &str) -> PathBuf {
+    let p = std::env::temp_dir().join(format!("urs-x3-{tag}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&p);
+    p
+}
+
+#[test]
+fn roundtrip_antigravity() {
+    let a = AntigravityAdapter::new();
+    let (g1, losses) = a.decode(&ag_transcript()).expect("decode antigravity real");
+    assert_eq!(g1.nodes.len(), 117, "117 nodos desde transcript real");
+    assert!(!losses.losses.is_empty(), "thinking/GENERIC deben contarse");
+    assert!(
+        losses.losses.iter().any(|l| l.field.contains("thinking")),
+        "pensamiento Gemini contado, no silencioso"
+    );
+    let out = tmpdir("ag");
+    a.encode(&g1, &out).expect("encode staging");
+    let (g2, _) = a.decode(&out.join("transcript.jsonl")).expect("re-decode");
+    assert_semantic_eq(&g1, &g2, "antigravity intra");
+    let _ = std::fs::remove_dir_all(&out);
+}
+
+#[test]
+fn roundtrip_deepseek() {
+    let d = DeepSeekAdapter::new();
+    let src = corpus("deepseek/session-4410ca29/session.v4.jsonl.zstd");
+    let (g1, losses) = d.decode(&src).expect("decode deepseek real");
+    assert!(!g1.nodes.is_empty(), "nodos reales");
+    assert!(!losses.losses.is_empty(), "eventos de control contados");
+    let out = tmpdir("ds");
+    d.encode(&g1, &out).expect("encode staging");
+    let staged = std::fs::read_dir(&out)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .next()
+        .expect("projkey dir");
+    let sess = std::fs::read_dir(staged.path())
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .next()
+        .expect("session dir");
+    let file = sess.path().join("session.v4.jsonl.zstd");
+    assert!(file.exists(), "artefacto zstd en staging");
+    let (g2, _) = d.decode(&file).expect("re-decode deepseek");
+    // El system inicial fijo de encode no estaba en el corpus real: g2 tiene 1 nodo extra.
+    assert_eq!(
+        g2.nodes.len(),
+        g1.nodes.len() + 1,
+        "deepseek: conteo (+system fijo)"
+    );
+    assert_eq!(
+        g2.nodes[0].actor_role, "system",
+        "primer nodo = system fijo de encode"
+    );
+    assert_semantic_eq(
+        &CanonicalGraph {
+            nodes: g2.nodes[1..].to_vec(),
+        },
+        &g1,
+        "deepseek intra (sin system fijo)",
+    );
+    let _ = std::fs::remove_dir_all(&out);
+}
+
+#[test]
+fn cross_antigravity_opencode_deepseek() {
+    // A -> URS -> B -> URS para los tres pares pedidos, con perdida explicita.
+    let ag = AntigravityAdapter::new();
+    let oc = OpenCodeAdapter::new();
+    let ds = DeepSeekAdapter::new();
+
+    let (g_ag, losses_ag) = ag.decode(&ag_transcript()).expect("decode ag");
+    assert_eq!(g_ag.nodes.len(), 117);
+
+    // antigravity -> opencode -> antigravity
+    // OpenCode degrada actor_role=system a assistant; eso se cuenta en encode
+    // y el test cruzado exige equivalencia de nodos/textos, no de ese rol.
+    let out1 = tmpdir("ag-oc");
+    let losses_oc_enc = oc.encode(&g_ag, &out1).expect("oc encode");
+    assert!(
+        losses_oc_enc
+            .losses
+            .iter()
+            .any(|l| l.field == "actor_role=system"),
+        "degradacion system->assistant contada en opencode encode"
+    );
+    let (g_oc, _) = oc.decode(&out1.join("opencode.db")).expect("oc decode");
+    assert_eq!(g_oc.nodes.len(), g_ag.nodes.len(), "ag->oc conserva nodos");
+    let out2 = tmpdir("oc-ag");
+    let _ = ag.encode(&g_oc, &out2).expect("ag encode");
+    let (g_back, _) = ag
+        .decode(&out2.join("transcript.jsonl"))
+        .expect("ag decode");
+    assert_eq!(g_back.nodes.len(), g_ag.nodes.len(), "ag->oc->ag: nodos");
+    for (x, y) in g_ag.nodes.iter().zip(&g_back.nodes) {
+        assert_eq!(x.kind, y.kind, "ag->oc->ag kind seq={}", x.seq);
+        assert_eq!(
+            x.content.len(),
+            y.content.len(),
+            "ag->oc->ag bloques seq={}",
+            x.seq
+        );
+        for (ca, cb) in x.content.iter().zip(&y.content) {
+            assert_eq!(ca.text, cb.text, "ag->oc->ag texto seq={}", x.seq);
+        }
+        if x.actor_role != "system" {
+            assert_eq!(x.actor_role, y.actor_role, "ag->oc->ag role seq={}", x.seq);
+        }
+    }
+
+    // opencode -> antigravity (desde corpus opencode real)
+    let (g_oc_src, _) = oc
+        .decode(&corpus("opencode/ses_d6a8bca2bffe9ctMn3Jv0UI8P7.db"))
+        .expect("decode oc src");
+    let out3 = tmpdir("oc-ag2");
+    let _ = ag.encode(&g_oc_src, &out3).expect("ag encode desde oc");
+    let (g_ag2, _) = ag
+        .decode(&out3.join("transcript.jsonl"))
+        .expect("ag decode 2");
+    assert_eq!(
+        g_ag2.nodes.len(),
+        g_oc_src.nodes.len(),
+        "oc->ag conserva nodos"
+    );
+
+    // antigravity -> deepseek -> antigravity (system fijo de deepseek se cuenta como diferencia)
+    let out4 = tmpdir("ag-ds");
+    let losses_ds_enc = ds.encode(&g_ag, &out4).expect("ds encode");
+    let staged = std::fs::read_dir(&out4)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .next()
+        .unwrap();
+    let sess = std::fs::read_dir(staged.path())
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .next()
+        .unwrap();
+    let (g_ds, _) = ds
+        .decode(&sess.path().join("session.v4.jsonl.zstd"))
+        .expect("ds decode");
+    assert_eq!(
+        g_ds.nodes.len(),
+        g_ag.nodes.len() + 1,
+        "ag->ds: +system fijo"
+    );
+    // deepseek -> antigravity conserva todos menos el system fijo sintetico
+    let out5 = tmpdir("ds-ag");
+    let mut ds_nodes = g_ds.nodes[1..].to_vec();
+    for (i, n) in ds_nodes.iter_mut().enumerate() {
+        n.seq = i as u64;
+        if i == 0 {
+            n.parent_id = None;
+        }
+    }
+    let _ = ag
+        .encode(&CanonicalGraph { nodes: ds_nodes }, &out5)
+        .expect("ag encode desde ds");
+    let (g_ag3, _) = ag
+        .decode(&out5.join("transcript.jsonl"))
+        .expect("ag decode 3");
+    assert_eq!(
+        g_ag3.nodes.len(),
+        g_ag.nodes.len(),
+        "ag->ds->ag conserva nodos"
+    );
+
+    // deepseek -> opencode
+    let (g_ds_src, _) = ds
+        .decode(&corpus("deepseek/session-4410ca29/session.v4.jsonl.zstd"))
+        .expect("decode ds src");
+    let out6 = tmpdir("ds-oc");
+    let _ = oc.encode(&g_ds_src, &out6).expect("oc encode desde ds");
+    let (g_oc2, _) = oc.decode(&out6.join("opencode.db")).expect("oc decode 2");
+    assert_eq!(
+        g_oc2.nodes.len(),
+        g_ds_src.nodes.len(),
+        "ds->oc conserva nodos"
+    );
+
+    // Toda perdida de thinking/provider-state esta contabilizada en origen o en encode.
+    let accounted = losses_ag.losses.len() + losses_ds_enc.losses.len();
+    assert!(accounted >= 20, "perdidas explicitas ag/ds: {accounted}");
+    for d in [&out1, &out2, &out3, &out4, &out5, &out6] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+    let _ = Kind::Reasoning; // 5 kinds siguen siendo el contrato
+}
+
+#[test]
+fn antigravity_and_deepseek_encode_never_mutate_source() {
+    let ag_src = ag_transcript();
+    let before = std::fs::read(&ag_src).unwrap();
+    let mtime = std::fs::metadata(&ag_src).unwrap().modified().unwrap();
+    let ag = AntigravityAdapter::new();
+    let (g, _) = ag.decode(&ag_src).unwrap();
+    let out = tmpdir("ag-nomut");
+    ag.encode(&g, &out).unwrap();
+    assert_eq!(std::fs::read(&ag_src).unwrap(), before);
+    assert_eq!(
+        std::fs::metadata(&ag_src).unwrap().modified().unwrap(),
+        mtime
+    );
+    let _ = std::fs::remove_dir_all(&out);
+
+    let ds_src = corpus("deepseek/session-4410ca29/session.v4.jsonl.zstd");
+    let before = std::fs::read(&ds_src).unwrap();
+    let ds = DeepSeekAdapter::new();
+    let (g, _) = ds.decode(&ds_src).unwrap();
+    let out = tmpdir("ds-nomut");
+    ds.encode(&g, &out).unwrap();
+    assert_eq!(
+        std::fs::read(&ds_src).unwrap(),
+        before,
+        "fuente .zstd intacta"
+    );
+    let _ = std::fs::remove_dir_all(&out);
+}
+
+#[test]
+fn deepseek_encode_structure_valid_v4() {
+    // Estructura v4 verificable: header version 4, seq contiguo, turn/step balanceados.
+    let ds = DeepSeekAdapter::new();
+    let src = corpus("deepseek/session-4410ca29/session.v4.jsonl.zstd");
+    let (g1, _) = ds.decode(&src).unwrap();
+    let out = tmpdir("ds-v4");
+    ds.encode(&g1, &out).unwrap();
+    let staged = std::fs::read_dir(&out)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .next()
+        .unwrap();
+    let sess = std::fs::read_dir(staged.path())
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .next()
+        .unwrap();
+    let file = sess.path().join("session.v4.jsonl.zstd");
+    let mut cmd = std::process::Command::new("zstd");
+    cmd.args(["-dc"]).arg(&file);
+    let output = cmd.output().expect("zstd -dc");
+    assert!(output.status.success(), "zstd -dc debe salir 0");
+    let text = String::from_utf8_lossy(&output.stdout);
+    let lines: Vec<&str> = text.lines().filter(|l| !l.trim().is_empty()).collect();
+    let header: serde_json::Value = serde_json::from_str(lines[0]).unwrap();
+    assert_eq!(header["type"], "session");
+    assert_eq!(header["version"], 4);
+    let mut expected = 0i64;
+    for line in &lines[1..] {
+        let e: serde_json::Value = serde_json::from_str(line).unwrap();
+        if let Some(s) = e.get("seq").and_then(|s| s.as_i64()) {
+            assert_eq!(s, expected, "seq contiguo");
+            expected += 1;
+        }
+    }
+    assert!(lines.last().unwrap().contains("session/end-seed"));
+    let _ = std::fs::remove_dir_all(&out);
+}

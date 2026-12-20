@@ -148,6 +148,13 @@ fn node_to_oc_message(node: &CanonicalNode, losses: &mut LossAccounting) -> Stri
             serde_json::json!({"time":{"created":node.timestamp_unix_ms},"text":text}).to_string()
         }
         Kind::AssistantMessage => {
+            if node.actor_role == "system" {
+                losses.add(
+                    Some(node.node_id.clone()),
+                    "actor_role=system",
+                    "opencode no distingue rol system al encodear (vuelve como assistant), counted",
+                );
+            }
             let parts: Vec<serde_json::Value> = node
                 .content
                 .iter()
