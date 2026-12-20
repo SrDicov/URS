@@ -117,3 +117,15 @@ test no_silent_loss ... ok
 test dry_run_no_mutation ... ok
 test result: ok. 9 passed; 0 failed
 ```
+
+## Fase 1 — Endurecimiento (2026-12-20, RONDA 7)
+
+- `no_silent_loss` extendido: itera el corpus REAL completo (Claude `real/` ×3: 32 líneas c/u; Pi ×3: 39/6/8) y asserta `nodos + pérdidas sin nodo + header(pi) == líneas`.
+- Nuevo `tests/adversarial.rs`: JSONL truncado/basura/array/sin-`message` → error tipado o pérdida contada, nunca panic; DB ausente → `Err(Schema)`; línea 8 MiB basura → Err sin panic.
+- Compactación real: intento con binario+stub no disparó. Caveat honesto.
+- `grep unwrap()` en `src/`: solo comentarios. Cero en parseo.
+
+```text
+$ cargo test --workspace
+test result: ok. 12 passed; 0 failed
+```

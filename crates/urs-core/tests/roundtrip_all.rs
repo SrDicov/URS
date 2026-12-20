@@ -193,7 +193,43 @@ fn no_silent_loss() {
             .iter()
             .filter(|l| l.node_id.is_none())
             .count();
-    assert_eq!(ccounted, ctotal, "claude: toda línea contabiliza");
+    assert_eq!(ccounted, ctotal, "claude sintética: toda línea contabiliza");
+
+    // Corpus REAL completo: cada línea es nodo, pérdida contabilizada o header.
+    for dir in ["claude_code/real", "pi"] {
+        let base = corpus(dir);
+        let mut files: Vec<PathBuf> = std::fs::read_dir(&base)
+            .unwrap()
+            .filter_map(|e| e.ok())
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x == "jsonl"))
+            .collect();
+        files.sort();
+        assert_eq!(files.len(), 3, "{dir}: 3 sesiones reales");
+        let is_pi = dir == "pi";
+        for f in &files {
+            let total = std::fs::read_to_string(f)
+                .unwrap()
+                .lines()
+                .filter(|l| !l.trim().is_empty())
+                .count();
+            let (g, l) = if is_pi {
+                pi.decode(f).expect("decode pi real")
+            } else {
+                cc.decode(f).expect("decode claude real")
+            };
+            let accounted = g.nodes.len()
+                + l.losses.iter().filter(|x| x.node_id.is_none()).count()
+                + if is_pi { 1 } else { 0 }; // header session pi
+            assert_eq!(
+                accounted,
+                total,
+                "{}: nodo/perdida/header deben cubrir las {} lineas",
+                f.display(),
+                total
+            );
+        }
+    }
 
     let oc = OpenCodeAdapter::new();
     let (og, olosses) = oc
