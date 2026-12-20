@@ -1,0 +1,12 @@
+[package]
+name = "urs-cli"
+edition.workspace = true
+license.workspace = true
+version.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+urs-core = { path = "../urs-core" }
+serde_json = { workspace = true }
