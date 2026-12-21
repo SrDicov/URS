@@ -1,0 +1,9 @@
+*.db binary
+*.db-wal binary
+*.db-shm binary
+*.zstd binary
+*.gz binary
+*.jsonl -diff
+*.jsonl linguist-generated=true
+tests/corpus/** linguist-vendored
+fuzz/corpus/** linguist-vendored

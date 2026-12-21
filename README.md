@@ -1,35 +1,26 @@
 # URS — Unified Resumable Session
 
+[![CI](https://github.com/SrDicov/URS/actions/workflows/ci.yml/badge.svg)](https://github.com/SrDicov/URS/actions/workflows/ci.yml)
+[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue.svg)](LICENSE)
+
 Convierte sesiones entre harnesses agénticos vía un grafo canónico DAG en JSONL, con contabilidad explícita de pérdidas. Hub-and-spoke: núcleo sin harnesses, un adaptador por archivo.
 
-## Fase 1 (esta sesión)
+## Estado
 
-- `crates/urs-core` — `CanonicalGraph`, `Node`, `Kind` (5), `LossAccounting`, trait `Adapter`, IO JSONL streaming con validación de `seq`/`parent_id`.
-- `crates/urs-core/src/pi.rs` — adaptador Pi v3 decode+encode (único con sesión real en este host).
-- `crates/urs-cli` — `decode`, `encode` (staging, `--dry-run|--yes` obligatorio), `inspect`.
+- 12 adaptadores con corpus real verificado y roundtrip: `pi`, `claude-code`, `codex`, `qwen`, `opencode`, `kilo`, `mimo`, `zcode`, `hermes`, `fx`, `antigravity`, `deepseek`.
+- `cargo test --workspace`: 50 pass / 0 fail; fuzz determinista 12 × 10.000 iteraciones sin panic.
+- `tests/corpus/` está redactado (se conserva la estructura real de cada formato; contenido y PII en placeholders). Ver `docs/CORPUS_AUDIT.md`.
+- `encode` escribe solo staging; `install` solo existe para DeepSeek Harness y exige `--yes`; nunca muta sesiones reales.
 
-Bloqueado: Claude Code (`claude` NOT_INSTALLED, 0 sesiones en `~/.claude/`). OpenCode local es DB **v2**, no v1: adaptador difiere a Fase 2. Ver `docs/STATUS.md`.
+## Arquitectura
+
+- `crates/urs-core` — `CanonicalGraph`, `CanonicalNode`, `Kind`, `LossAccounting`, trait `Adapter`, validación de DAG, secretos reversibles y host de plugins JSON-RPC.
+- `crates/urs-core/src/<harness>.rs` — un adaptador por archivo; `sqlite_family.rs` comparte apertura RO (`mode=ro`, `busy_timeout`, PRAGMA).
+- `crates/urs-cli` — `decode`, `encode`, `inspect`, `install`, `unredact`, servidor MCP stdio y plugins.
+- `tests/corpus/` — corpus real generado en sandboxes con HOME aislado (redactado).
+- `fuzz/` — target cargo-fuzz y fuzzer determinista (`tests/fuzz_external.rs`).
 
 ## Uso
-
-```bash
-cargo run -p urs-cli -- decode pi <session.jsonl> --out .urs-out/demo
-cargo run -p urs-cli -- inspect .urs-out/demo
-cargo run -p urs-cli -- encode pi .urs-out/demo --out .urs-out/pi-out --dry-run
-cargo test --workspace
-```
-
-`encode` nunca escribe fuera de staging en Fase 1. `install` (con backup) llega en Fase 2.
-
-## Docs
-
-- `SPEC.md` — esquema canónico congelado + mapeo Pi.
-- `ENV.md` — inventario verificado del host.
-- `docs/GATES.md` — gates con evidencia. `docs/FUTURE.md` — diferido. `docs/STATUS.md` — estado y bloqueos.
-
-## Ronda 4 — quickstart ampliado
-
-Adaptadores: `pi`, `claude-code`, `codex`, `qwen`, `opencode`, `kilo`, `mimo`, `zcode`, `hermes`, `fx`, `antigravity`, `deepseek`.
 
 ```bash
 # decode (con redacción opcional de secretos; clave en URS_SECRET_KEY o --key-file)
@@ -53,11 +44,20 @@ cargo run -p urs-cli -- plugin id plugin.json
 cargo run -p urs-cli -- plugin decode plugin.json <source> --out .urs-out/plugin
 cargo run -p urs-cli -- plugin encode plugin.json .urs-out/plugin --out .urs-out/plugin-out --dry-run
 
-# fuzz determinista (10k por adaptador, 12 adaptadores)
+# verificación
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+cargo audit && cargo deny check
 URS_FUZZ_ITERS=10000 cargo test --release -p urs-core --test fuzz_external -- --test-threads=1
 ```
 
-Ver `docs/GATES.md` (RONDAS 1-4), `docs/STATUS.md`, `docs/FUTURE.md`.
+## Docs
+
+- `SPEC.md` — esquema canónico congelado.
+- `docs/STATUS.md` — estado actual, corpus y verificación nativa.
+- `docs/GATES.md` — gates con evidencia (rondas 1–5).
+- `docs/FUTURE.md` — diferido / UNVERIFIED.
+- `docs/CORPUS_AUDIT.md` — auditoría y redacción de PII del corpus.
 
 ## Licencia
 

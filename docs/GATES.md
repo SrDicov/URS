@@ -101,7 +101,7 @@ Decisión: **criterio 5 CUMPLIDO** (Pi×3, OpenCode×3, Claude×3 reales generad
 
 ## Fase 1 — Corpus Claude con tool_use real (2026-12-20, RONDA 6)
 
-- Upstream real muerto por cuota: `[redacted].[redacted].org:8240` HTTP 000; gateway local 18082 devuelve 429 `Free usage limit reached` en todo modelo free (verificado por curl).
+- Upstream real muerto por cuota: endpoint privado del proveedor HTTP 000; gateway local 18082 devuelve 429 `Free usage limit reached` en todo modelo free (verificado por curl).
 - Solución sin teatro: stub Anthropic local en `127.0.0.1:18099` (responde `tool_use` Read/Bash y cierra con `tool_result`); binario real `claude` 2.1.353 escribió 3 transcripts completos con `tool_use`×1 y `tool_result`×2 por sesión.
 - Corpus `real/` sustituido. Decode verificado a mano: `nodes=4 losses=28` (user, assistant tool_call, tool_result, assistant final; tipos 2.1.x contados).
 - `roundtrip_claude_code` asserta ahora 4 nodos y presencia de `Kind::ToolResult` en las 3 reales.
@@ -137,7 +137,7 @@ Pedido del usuario: Antigravity <-> OpenCode <-> DeepSeek Harness.
 Verificado contra disco real (agy 1.6.1, 523M en conversations/):
 - Antigravity: texto legible en `brain/<uuid>/.system_generated/logs/transcript.jsonl`
   (USER_INPUT/PLANNER_RESPONSE/GENERIC/SYSTEM_MESSAGE/CHECKPOINT). El `.db` Protobuf
-  no trae texto (solo IDs). Corpus: 117 lineas validas de la sesion [redacted].
+  no trae texto (solo IDs). Corpus: 117 lineas validas de una sesion de proyecto privado (texto redactado).
 - DSH v4: `session.v4.jsonl.zstd` con header version 4 y seq contiguo; contrato
   legible en `~/Proyectos/deepseek-harness/packages/session/session-format-v3-to-v4/src/relationships.ts`.
   Grid: system/message protegido primero, tool/call espejo exacto, surfaceOp append.
@@ -466,7 +466,7 @@ $ ./target/debug/urs-cli decode deepseek tests/corpus/deepseek/session-4410ca29/
 nodes=7 losses=13
 $ ./target/debug/urs-cli encode deepseek /tmp/dshtest/b --out /tmp/dshtest/s --yes
 .../--mnt-disk-c-Proyectos-deepseek-harness--/session-.../session.v4.jsonl.zstd
-workspace.json: path=/mnt/disk/Proyectos/deepseek-harness title=deepseek-harness
+workspace.json: path=/workspace/deepseek-harness title=deepseek-harness
 $ cargo test --workspace -> 39 passed; 0 failed
 $ cargo clippy --workspace --all-targets -- -D warnings -> limpio
 ```
@@ -518,8 +518,8 @@ Resume nativo DSH verificado contra `dsh --profile headless --session-id`:
 ```text
 $ ./target/debug/urs-cli decode deepseek tests/corpus/deepseek/session-4410ca29/session.v4.jsonl.zstd --out /tmp/urs-dshtest/bundle
 $ ./target/debug/urs-cli encode deepseek /tmp/urs-dshtest/bundle --out /tmp/urs-dshtest/stage --yes
-$ ./target/debug/urs-cli install deepseek /tmp/urs-dshtest/stage --out /tmp/urs-dshtest/home/user --yes
-$ DSH_HOME=/tmp/urs-dshtest/home/user HOME=/tmp/urs-dshtest/home \
+$ ./target/debug/urs-cli install deepseek /tmp/urs-dshtest/stage --out /tmp/urs-dshtest/dsh-home --yes
+$ DSH_HOME=/tmp/urs-dshtest/dsh-home HOME=/tmp/urs-dshtest/dsh-root \
   OPUNL_API_KEY="$KEY" DSH_TELEMETRY_DISABLED=1 \
   pnpm -s dsh --profile headless --session-id "$SID" "Responde exactamente: reanudado"
 dsh: reasoning:

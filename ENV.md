@@ -43,7 +43,7 @@ Existe tool `task` con tipos: `explore` (búsqueda read-only), `general` (multi-
 | cargo / rustc | 1.100.1 | OK |
 | sqlite3 CLI | 3.55.0 | OK |
 | zstd | 1.6.0 | OK (Fase 3) |
-| git | 2.56.1 | OK (gh login: `Sr[redacted]`; email global sin fijar) |
+| git | 2.56.1 | OK (gh login configurado; email global sin fijar) |
 | jq | jq-1.8.2 | OK |
 | docker | 29.10.2 | OK (no usado en Fase 1) |
 | opencode | v2.6.6 | OK — DB local es **v2** (`session_v2`/`session_message`/`session_part`), no v1 ver prompt §3 |

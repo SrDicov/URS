@@ -9,6 +9,7 @@
 - Fuzz determinista: **12 adaptadores x 10.000 iteraciones, 0 panic**
   (`URS_FUZZ_ITERS=10000 cargo test --release -p urs-core --test fuzz_external -- --test-threads=1`;
   evidencia en `/tmp/urs-fuzz-12.log`, 121.82 s).
+- Corpus redactado (PII/prosa en placeholders, estructura intacta) con `scripts/redact_corpus.py`; detalle en `docs/CORPUS_AUDIT.md`.
 - Hub-and-spoke: `urs-core` no importa adaptadores; un archivo por harness;
   `assert_semantic_eq` en cada roundtrip; pérdidas siempre en `LossAccounting`.
 - SQLite RO (`mode=ro`, `busy_timeout`, PRAGMA defensivo); encode solo staging;
@@ -43,8 +44,8 @@ aislado `/tmp/urs-dshtest*`:
 ```text
 $ urs-cli decode deepseek tests/corpus/deepseek/session-4410ca29/session.v4.jsonl.zstd --out bundle
 $ urs-cli encode deepseek bundle --out stage --yes
-$ urs-cli install deepseek stage --out /tmp/urs-dshtest/home/user --yes
-$ DSH_HOME=/tmp/urs-dshtest/home/user ... dsh --profile headless --session-id <sid> "Responde exactamente: reanudado"
+$ urs-cli install deepseek stage --out /tmp/urs-dshtest/dsh-home --yes
+$ DSH_HOME=/tmp/urs-dshtest/dsh-home ... dsh --profile headless --session-id <sid> "Responde exactamente: reanudado"
 reanudado
 exit=0
 ```
