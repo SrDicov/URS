@@ -29,6 +29,24 @@
 **UNVERIFIED (sin corpus real en el host)**: ZCode, MiMo, Hermes. No se
 implementan hasta tener al menos 1 sesión real; no se marcan verdes.
 
+## Ronda 4 (2026-12-20) — cierre P1/P2/P3/P6 + plugin host
+
+- **P1 verde**: fuzz determinista 7 adaptadores x 10.000 iteraciones, 0 panic;
+  cargo-fuzz 10k runs sin crashes.
+- **P2 verde (schema+staging)**: `deepseek::validate_v4` + `workspace.json` en
+  staging + `install_session` atómico con `--yes`; test de schema y re-decode.
+- **P3 verde**: `urs mcp serve` JSON-RPC stdio sin red; tools `list`, `inspect`,
+  `decode`, `encode-staging`.
+- **P4 Antigravity install nativo**: UNVERIFIED (oráculo Docker+`agy` no
+  completado; ver GATES RONDA 4).
+- **P5**: ZCode/MiMo/Hermes siguen UNVERIFIED (sin corpus).
+- **P6 verde**: tokenización reversible `--redact-secrets`/`--unredact` con MAC
+  SHA-256 y clave por env/archivo.
+- **P7 (host plugins) verde**: `PluginAdapter` JSON-RPC/stdio externo; WIT/WASM
+  diferido en FUTURE.md.
+- Tests totales: **36 pass / 0 fail**; clippy limpio; unwrap/expect src = 0;
+  cargo audit exit 0; cargo deny todo ok.
+
 La fixture `claude_code/synthetic-1.jsonl` se conserva para fijar tipos.
 
 ## Fuera de alcance (diferido)

@@ -4,12 +4,12 @@
 - `provider_state.jsonl` (firmas thinking / encrypted_content / thoughtSignature) — Fase 3+
 - Rehidratación de prefijos (`parent_urs_sha256`) — Fase 3
 - OpenCode v2 (`session_v2`/`session_message`/`session_part`), OpenCode v1 si aparece
-- ZCode, MiMo (checkpoint.md/MEMORY.md sidecar), Hermes (`parent_session_id` chain): **UNVERIFIED**, faltan sesiones reales en el host
+- ZCode, MiMo (checkpoint.md/MEMORY.md sidecar), Hermes (`parent_session_id` chain): **UNVERIFIED**, faltan sesiones reales en el host (búsqueda exhaustiva en RONDA 4 sin resultados)
 - Kilo: decode+encode staging implementados (ver GATES RONDA 3); legado pendiente
 - fx: decode+encode staging sobre `log.jsonl` implementados (ver GATES RONDA 3); blobs/artifacts completos y `session.json` offsets pendientes
-- DSH v4 (doble frame Zstd, `workspace.json` atómico)
-- Antigravity (Protobuf clean-room, `brain/<uuid>/`, `conversation_summaries.db`)
-- Plugins WIT/JSON-RPC, servidor MCP de lectura, tokenización reversible de secretos
+- DSH v4: `workspace.json` atómico y validación schema implementados (GATES RONDA 4); falta binario `dsh` real para verificación end-to-end
+- Antigravity install nativo (`brain/<uuid>/`, `conversation_summaries.db`, `jetbox_summaries_proto.pb`): decode/encode staging ya existen; install nativo UNVERIFIED sin oráculo autenticado `agy`+Docker
+- Plugins WIT/WASM (`wasmtime` como dependencia nueva): host JSON-RPC/stdio ya implementado (GATES RONDA 4); MCP read-only y tokenización reversible de secretos implementados
 - `blobs/<sha256>` para imágenes/tool-output grandes (>256KiB)
 - Branching/DAG nativo en encode (Fase 1 aplana a ruta lineal por `parent_id`)
 - Streaming iterator real para sesiones >256MiB (hoy `Vec<CanonicalNode>`)

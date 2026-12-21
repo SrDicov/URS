@@ -319,3 +319,113 @@ $ cargo test --workspace -> 27 passed; 0 failed
 $ cargo clippy --workspace --all-targets -- -D warnings -> limpio
 $ grep -rn "\.unwrap()\|\.expect(" crates/*/src | wc -l -> 0
 ```
+
+---
+
+# RONDA 4 — Cierre P1/P2/P3/P6 + plugin host (2026-12-20)
+
+## P1 — Fuzz determinista 7 adaptadores
+
+`crates/urs-core/tests/fuzz_external.rs` y `fuzz/fuzz_targets/fuzz_external.rs`
+extendidos a Kilo (`kilo/kilo.db`, `db`) y fx (`fx/log.jsonl`, `jsonl`);
+selector libFuzzer `data[0] % 7`.
+
+```text
+$ URS_FUZZ_ITERS=10000 cargo test -p urs-core --test fuzz_external -- --nocapture
+pi ok=3966 · claude-code ok=3872 · antigravity ok=3941 · opencode ok=2076
+deepseek ok=27 · kilo ok=963 · fx ok=2829 · 7 passed · panic=0
+$ cargo +nightly fuzz run fuzz_external -- -runs=10000
+Done 10000 runs in 8 second(s) · cov 1015 · sin crashes
+```
+
+## P2 — DSH schema v4 + install staging-only
+
+`deepseek::validate_v4` / `validate_v4_file` validan: primera línea header
+`session` `version:4`, `seq` contiguo desde 0, `surfaceOp:"append"` en
+`system|user|developer/assistant/message` y `tool/result`, `tool/call`
+emparejado exactamente con el `tool-call` anunciado (mismo id/name/arguments),
+último evento `session/end-seed`. `encode` emite `workspace.json` (version 1)
+en staging de forma atómica (`workspace.json.tmp` + rename).
+`deepseek::install_session(staging, dsh_home, yes)` exige `--yes`, valida cada
+`.zstd` antes de copiar y fusiona `workspace.json` atómicamente.
+CLI: `urs install deepseek <staging> --out <dsh-home> --yes`.
+
+```text
+$ cargo test -p urs-core --test cross_fase3 dsh_schema_v4_and_install
+dsh_schema_v4_and_install ... ok (positivo + 5 negativos de schema +
+install sin --yes rechazado sin tocar disco + install --yes re-decode ok)
+$ cargo test -p urs-cli --test features_test deepseek_install_cli_requires_yes
+ok
+```
+
+Fixture real `tests/corpus/deepseek/session-4410ca29/session.v4.jsonl.zstd`.
+DSH binario no instalado en el host: la prueba es de schema + re-decode, sin
+ejecutar `dsh` (documentado en FUTURE.md).
+
+## P3 — MCP server stdio read-only
+
+`crates/urs-cli/src/mcp.rs` + `urs mcp serve`: JSON-RPC 2.0 sobre stdio, sin
+red ni dependencias nuevas. Soporta `initialize`, `notifications/initialized`
+(sin respuesta), `ping`, `tools/list`, `tools/call` con `list`, `inspect`,
+`decode`, `encode-staging`. Error de parseo `-32700`; método desconocido
+`-32601`; herramienta desconocida `-32602`.
+
+```text
+$ cargo test -p urs-cli --test mcp_test
+ok (binario real; initialize + notificación + tools/list + JSON inválido + list
++ inspect; EOF limpio)
+```
+
+## P4 — Antigravity install nativo
+
+Pendiente/UNVERIFIED (ver FUTURE.md): requiere `agy` autenticado y Docker
+para oráculo; el host tiene `/usr/bin/docker` y `~/.local/bin/agy` pero el
+flujo de login OAuth no se completó en esta sesión. Se mantiene UNVERIFIED.
+
+## P5 — ZCode / MiMo / Hermes
+
+Búsqueda exhaustiva en `~/.zcode`, `~/.local/share/mimocode`, `~/.hermes`,
+`/mnt/disk`, `/opt`, `/var/lib`: **sin corpus real**. No se inventan
+fixtures ni se marcan verdes. `docs/FUTURE.md` los registra como UNVERIFIED.
+
+## P6 — Tokenización reversible de secretos
+
+`crates/urs-core/src/secrets.rs`: detección de `sk-…`, `ghp_/gho_/xoxb-/xoxp-`,
+`AKIA`, `Bearer …` y pares `api_key|apikey|password|client_secret|access_token`
+(con comillas o hasta delimitador). Sustitución por `{{urs-secret:<id>}}`;
+mapa `secrets.map.json` con ciphertext XOR-SHA256 keystream y MAC SHA-256 por
+entrada. Clave vía `URS_SECRET_KEY` o `--key-file`. CLI:
+`decode ... --redact-secrets`, `unredact <urs-dir> --out <dir>`,
+`encode ... --unredact`.
+
+```text
+$ cargo test -p urs-core secrets
+sha256_vectors ok · redact_unredact_roundtrip ok · accented_text_boundaries_safe ok
+$ cargo test -p urs-cli --test features_test secrets_cli_redact_unredact
+ok (redacta, no aparece el secreto, unredact restaura, clave mala -> error)
+```
+
+## P7 — Host de plugins externos JSON-RPC/stdio
+
+`crates/urs-core/src/plugin.rs`: `PluginAdapter::from_manifest` lee
+`{"harness_id","command":[...]}` y habla `decode <src>` / `encode <out>` /
+`harness_id` por stdio JSON. Valida el grafo recibido con `graph.validate()`.
+CLI: `urs plugin id|decode|encode <manifest> ...` (encode exige `--dry-run`
+o `--yes`). WIT/WASM diferido (requeriría `wasmtime`; ver FUTURE.md).
+
+```text
+$ cargo test -p urs-core --test plugin_host
+plugin_jsonrpc_roundtrip ok · plugin_bad_manifest_rejected ok
+$ cargo test -p urs-cli --test features_test plugin_cli_id_decode_encode
+ok (adaptador externo mock Python cargado por proceso real)
+```
+
+## Gates ronda 4
+
+```text
+$ cargo test --workspace -> 36 passed; 0 failed
+$ cargo clippy --workspace --all-targets -- -D warnings -> limpio
+$ grep -rn "\.unwrap()\|\.expect(" crates/*/src | wc -l -> 0
+$ cargo audit -> exit 0
+$ cargo deny check -> advisories ok, bans ok, licenses ok, sources ok
+```
