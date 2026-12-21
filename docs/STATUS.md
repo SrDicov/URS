@@ -45,7 +45,7 @@ implementan hasta tener al menos 1 sesión real; no se marcan verdes.
   SHA-256 y clave por env/archivo.
 - **P7 (host plugins) verde**: `PluginAdapter` JSON-RPC/stdio externo; WIT/WASM
   diferido en FUTURE.md.
-- Tests totales: **36 pass / 0 fail**; clippy limpio; unwrap/expect src = 0;
+- Tests totales: **39 pass / 0 fail**; clippy limpio; unwrap/expect src = 0;
   cargo audit exit 0; cargo deny todo ok.
 
 La fixture `claude_code/synthetic-1.jsonl` se conserva para fijar tipos.

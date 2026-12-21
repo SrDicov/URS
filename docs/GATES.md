@@ -442,7 +442,7 @@ ok (adaptador externo mock Python cargado por proceso real)
 ## Gates ronda 4
 
 ```text
-$ cargo test --workspace -> 36 passed; 0 failed
+$ cargo test --workspace -> 39 passed; 0 failed
 $ cargo clippy --workspace --all-targets -- -D warnings -> limpio
 $ grep -rn "\.unwrap()\|\.expect(" crates/*/src | wc -l -> 0
 $ cargo audit -> exit 0
@@ -467,6 +467,6 @@ nodes=7 losses=13
 $ ./target/debug/urs-cli encode deepseek /tmp/dshtest/b --out /tmp/dshtest/s --yes
 .../--mnt-disk-c-Proyectos-deepseek-harness--/session-.../session.v4.jsonl.zstd
 workspace.json: path=/mnt/disk/Proyectos/deepseek-harness title=deepseek-harness
-$ cargo test --workspace -> 36 passed; 0 failed
+$ cargo test --workspace -> 39 passed; 0 failed
 $ cargo clippy --workspace --all-targets -- -D warnings -> limpio
 ```
