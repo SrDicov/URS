@@ -5,8 +5,11 @@
 pub mod antigravity;
 pub mod claude_code;
 pub mod deepseek;
+pub mod fx;
+pub mod kilo;
 pub mod opencode;
 pub mod pi;
+pub mod sqlite_family;
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;

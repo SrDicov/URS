@@ -274,3 +274,48 @@ $ grep -rn "\.unwrap()\|\.expect(" crates/*/src | wc -l -> 0
 $ URS_FUZZ_ITERS=10000 cargo test --test fuzz_external -> 5 ok, 0 panic (10k/adaptador)
 $ cargo +nightly fuzz run fuzz_external -- -runs=10000 -> Done 10000 runs in 4s
 ```
+
+## Fase 2 portable — RONDA 3 (2026-12-21): Kilo + fx verificados, resto UNVERIFIED
+
+Alcance: adaptadores de decode + encode a staging (sin install nativo). Primero
+se levantó corpus real read-only; solo se implementaron harness con datos reales.
+
+Corpus real encontrado en el host:
+- Kilo: `~/.local/share/kilo/kilo.db` (9 sesiones, 836 msgs, 3406 parts).
+  Extraída 1 sesión (16 msgs, 67 parts, 19 tools) a `tests/corpus/kilo/kilo.db`
+  (389 KB, `ATTACH ... mode=ro`; fuente intacta, mtime sin cambio).
+- fx: `~/.fx/sessions/v2/<id>/log.jsonl` (25 sesiones). Copiada 1 sesión real
+  (322 KB, 85 nodos portables, 31 tool_call / 28 tool_result) a `tests/corpus/fx/log.jsonl`.
+- ZCode (`~/.zcode`), MiMo (`~/.local/share/mimocode`), Hermes (`~/.hermes`):
+  **no existen en el host → UNVERIFIED**, no se implementan como verdes.
+
+Correcciones al spec por datos reales:
+- Kilo usa tablas `session`/`message`/`part` con todo en `data` JSON (mismo
+  contrato de forma que OpenCode, distintos nombres de tabla/columna).
+- fx usa `sessions/v2/<id>/log.jsonl` con kinds `item` (`user`, `assistant`,
+  `steering`, `tool_call`, `tool_result`, `tool_running`, `assistant_running`,
+  `model_call`, `recovery`, ...), NO `events.jsonl`/`history_turn_committed`.
+
+Implementación:
+- `crates/urs-core/src/sqlite_family.rs`: `SqliteVariant { OpenCodeV2, Kilo }`,
+  `open_ro` (`SQLITE_OPEN_READ_ONLY`) + `busy_timeout(5s)` + `latest_session`.
+- `crates/urs-core/src/kilo.rs`: decode/encode Kilo; reasoning y part types no
+  portables (`step-start`, `step-finish`, ...) a `loss_accounting`.
+- `crates/urs-core/src/fx.rs`: decode/encode `log.jsonl`; eventos no portables
+  agregados por tipo en `loss_accounting`; `tool_result` usa `preview`.
+- CLI: `decode|encode kilo|fx`; no toca `urs-core::io`; ningún `unwrap/expect` en `src`.
+
+Tests nuevos (`assert_semantic_eq`: kind, actor_role, block_type, text, call_id, tool):
+```text
+$ cargo test -p urs-core --test cross_fase3 roundtrip_kilo
+roundtrip_kilo ... ok   (16 nodos, losses no vacíos)
+$ cargo test -p urs-core --test cross_fase3 roundtrip_fx
+roundtrip_fx ... ok     (85 nodos, tool_call presente, model_call contado)
+```
+
+Gates:
+```text
+$ cargo test --workspace -> 27 passed; 0 failed
+$ cargo clippy --workspace --all-targets -- -D warnings -> limpio
+$ grep -rn "\.unwrap()\|\.expect(" crates/*/src | wc -l -> 0
+```

@@ -308,3 +308,51 @@ fn antigravity_multibyte_timestamp_no_panic() {
         "timestamp UTF-8 multibyte debe dar Ok tipado, nunca panic: {r:?}"
     );
 }
+
+#[test]
+fn roundtrip_kilo() {
+    let src = corpus("kilo/kilo.db");
+    let (g1, losses) = urs_core::kilo::KiloAdapter::new()
+        .decode(&src)
+        .expect("decode kilo");
+    assert_eq!(g1.nodes.len(), 16, "sesion real de 16 mensajes");
+    assert!(
+        !losses.losses.is_empty(),
+        "reasoning/partes no portables contados"
+    );
+
+    let out = std::env::temp_dir().join(format!("urs-x3-kilo-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&out);
+    urs_core::kilo::KiloAdapter::new()
+        .encode(&g1, &out)
+        .expect("encode kilo staging");
+    let (g2, _) = urs_core::kilo::KiloAdapter::new()
+        .decode(&out.join("kilo.db"))
+        .expect("decode kilo roundtrip");
+    let _ = std::fs::remove_dir_all(&out);
+    assert_semantic_eq(&g1, &g2, "kilo");
+}
+
+#[test]
+fn roundtrip_fx() {
+    let src = corpus("fx/log.jsonl");
+    let a = urs_core::fx::FxAdapter::new();
+    let (g1, losses) = a.decode(&src).expect("decode fx real");
+    assert!(g1.nodes.len() > 50, "sesion real fx con turnos y tools");
+    assert!(
+        g1.nodes
+            .iter()
+            .any(|n| n.kind == Kind::ToolCall && !n.content.is_empty()),
+        "tool_call presente"
+    );
+    assert!(
+        losses.losses.iter().any(|l| l.field.contains("model_call")),
+        "eventos no portables contados, no silenciosos"
+    );
+
+    let out = tmpdir("fx");
+    a.encode(&g1, &out).expect("encode fx staging");
+    let (g2, _) = a.decode(&out.join("log.jsonl")).expect("re-decode fx");
+    let _ = std::fs::remove_dir_all(&out);
+    assert_semantic_eq(&g1, &g2, "fx");
+}

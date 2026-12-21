@@ -4,7 +4,7 @@
 use crate::{
     Adapter, CanonicalGraph, CanonicalNode, ContentBlock, Kind, LossAccounting, UrsError, Usage,
 };
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::Connection;
 use std::path::Path;
 
 pub struct OpenCodeAdapter;
@@ -36,28 +36,11 @@ impl Adapter for OpenCodeAdapter {
     /// `source` = ruta a la .db; se lee la única sesión completa presente
     /// (o la primera por id si hay varias). Siempre RO + busy_timeout.
     fn decode(&self, source: &Path) -> Result<(CanonicalGraph, LossAccounting), UrsError> {
-        let con =
-            Connection::open_with_flags(source, OpenFlags::SQLITE_OPEN_READ_ONLY).map_err(|e| {
-                UrsError::Schema {
-                    field: "opencode.db",
-                    msg: e.to_string(),
-                }
-            })?;
-        con.busy_timeout(std::time::Duration::from_secs(5))
-            .map_err(|e| UrsError::Schema {
-                field: "busy_timeout",
-                msg: e.to_string(),
-            })?;
-        let sid: String = con
-            .query_row(
-                "SELECT id FROM session_v2 ORDER BY time_created DESC LIMIT 1",
-                [],
-                |r| r.get(0),
-            )
-            .map_err(|e| UrsError::Schema {
-                field: "session_v2",
-                msg: e.to_string(),
-            })?;
+        let con = crate::sqlite_family::open_ro(source)?;
+        let sid = crate::sqlite_family::latest_session(
+            &con,
+            crate::sqlite_family::SqliteVariant::OpenCodeV2,
+        )?;
         decode_session(&con, &sid, source)
     }
 
