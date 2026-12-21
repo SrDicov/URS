@@ -1,4 +1,4 @@
-//! Núcleo compartido de la familia SQLite (OpenCode v2, Kilo).
+//! Núcleo compartido de la familia SQLite (OpenCode v2, Kilo, MiMo).
 //!
 //! Las tablas y columnas difieren por variante (`session_v2/session_message/session_part`
 //! vs `session/message/part`), así que solo se comparte lo común: apertura read-only,
@@ -13,13 +13,14 @@ use std::time::Duration;
 pub enum SqliteVariant {
     OpenCodeV2,
     Kilo,
+    MiMo,
 }
 
 impl SqliteVariant {
     fn session_table(self) -> &'static str {
         match self {
             Self::OpenCodeV2 => "session_v2",
-            Self::Kilo => "session",
+            Self::Kilo | Self::MiMo => "session",
         }
     }
 }

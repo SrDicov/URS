@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 use urs_core::antigravity::AntigravityAdapter;
 use urs_core::deepseek::DeepSeekAdapter;
+use urs_core::mimo::MiMoAdapter;
 use urs_core::opencode::OpenCodeAdapter;
 use urs_core::{Adapter, CanonicalGraph, Kind};
 
@@ -458,4 +459,30 @@ fn dsh_schema_v4_and_install() {
     );
     let _ = std::fs::remove_dir_all(&out);
     let _ = std::fs::remove_dir_all(&home);
+}
+
+#[test]
+fn roundtrip_mimo() {
+    let m = MiMoAdapter::new();
+    let src = corpus("mimo/mimo.db");
+    let (g1, losses) = m.decode(&src).expect("decode mimo real");
+    assert!(!g1.nodes.is_empty(), "nodos reales mimo");
+    assert!(
+        losses.losses.iter().any(|l| l.field == "reasoning_block"),
+        "reasoning contado"
+    );
+    assert!(
+        g1.nodes
+            .iter()
+            .flat_map(|n| n.content.iter())
+            .any(|c| c.block_type == "tool_call" && c.tool.as_deref() == Some("read")),
+        "tool_call read real presente"
+    );
+    let out = tmpdir("mimo");
+    m.encode(&g1, &out).expect("encode mimo staging");
+    let db = out.join("mimo.db");
+    assert!(db.exists(), "mimo.db en staging");
+    let (g2, _l2) = m.decode(&db).expect("re-decode mimo");
+    assert_semantic_eq(&g1, &g2, "mimo roundtrip");
+    let _ = std::fs::remove_dir_all(&out);
 }

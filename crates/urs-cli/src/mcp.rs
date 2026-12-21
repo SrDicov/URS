@@ -9,17 +9,19 @@ use urs_core::claude_code::ClaudeCodeAdapter;
 use urs_core::deepseek::DeepSeekAdapter;
 use urs_core::fx::FxAdapter;
 use urs_core::kilo::KiloAdapter;
+use urs_core::mimo::MiMoAdapter;
 use urs_core::opencode::OpenCodeAdapter;
 use urs_core::pi::PiAdapter;
 use urs_core::{Adapter, CanonicalGraph, LossAccounting, UrsError, read_graph, write_graph};
 
 const PROTOCOL_VERSION: &str = "2024-11-05";
 
-const HARNESSES: [(&str, &str); 7] = [
+const HARNESSES: [(&str, &str); 8] = [
     ("pi", "JSONL de sesión Pi v3 (árbol)"),
     ("claude-code", "JSONL de proyecto Claude Code"),
     ("opencode", "SQLite session_v2 (RO)"),
     ("kilo", "SQLite session/message/part (RO)"),
+    ("mimo", "SQLite session/message/part (RO, MiMo Code)"),
     ("fx", "log.jsonl de sesión fx"),
     ("antigravity", "transcript.jsonl de Antigravity"),
     ("deepseek", "session.v4.jsonl(.zstd) de DeepSeek"),
@@ -31,6 +33,7 @@ fn adapter(name: &str) -> Option<Box<dyn Adapter>> {
         "claude-code" => Box::new(ClaudeCodeAdapter::new()),
         "opencode" => Box::new(OpenCodeAdapter::new()),
         "kilo" => Box::new(KiloAdapter::new()),
+        "mimo" => Box::new(MiMoAdapter::new()),
         "fx" => Box::new(FxAdapter::new()),
         "antigravity" => Box::new(AntigravityAdapter::new()),
         "deepseek" => Box::new(DeepSeekAdapter::new()),

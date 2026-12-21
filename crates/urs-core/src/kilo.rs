@@ -58,52 +58,67 @@ impl Adapter for KiloAdapter {
     }
 
     fn decode(&self, source: &Path) -> Result<(CanonicalGraph, LossAccounting), UrsError> {
-        let con = sqlite_family::open_ro(source)?;
-        let sid = sqlite_family::latest_session(&con, SqliteVariant::Kilo)?;
-        decode_session(&con, &sid)
+        decode_db(source, SqliteVariant::Kilo)
     }
 
     fn encode(&self, graph: &CanonicalGraph, out: &Path) -> Result<LossAccounting, UrsError> {
-        graph.validate()?;
-        std::fs::create_dir_all(out).map_err(|e| io_err(out, e))?;
-        let dest = out.join("kilo.db");
-        if dest.exists() {
-            std::fs::remove_file(&dest).map_err(|e| io_err(&dest, e))?;
-        }
-        let con = Connection::open(&dest).map_err(|e| schema("kilo.db", e))?;
-        con.execute_batch(
+        encode_db(graph, out, "kilo.db")
+    }
+}
+
+pub(crate) fn decode_db(
+    source: &Path,
+    variant: SqliteVariant,
+) -> Result<(CanonicalGraph, LossAccounting), UrsError> {
+    let con = sqlite_family::open_ro(source)?;
+    let sid = sqlite_family::latest_session(&con, variant)?;
+    decode_session(&con, &sid)
+}
+
+pub(crate) fn encode_db(
+    graph: &CanonicalGraph,
+    out: &Path,
+    db_name: &str,
+) -> Result<LossAccounting, UrsError> {
+    graph.validate()?;
+    std::fs::create_dir_all(out).map_err(|e| io_err(out, e))?;
+    let dest = out.join(db_name);
+    if dest.exists() {
+        std::fs::remove_file(&dest).map_err(|e| io_err(&dest, e))?;
+    }
+    let con = Connection::open(&dest).map_err(|e| schema("kilo.db", e))?;
+    con.execute_batch(
             "CREATE TABLE session (id TEXT PRIMARY KEY, time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL, title TEXT NOT NULL, version TEXT NOT NULL, project_id TEXT NOT NULL, slug TEXT NOT NULL, directory TEXT NOT NULL);
              CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT NOT NULL, time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL, data TEXT NOT NULL);
              CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT NOT NULL, session_id TEXT NOT NULL, time_created INTEGER NOT NULL, time_updated INTEGER NOT NULL, data TEXT NOT NULL);",
         )
         .map_err(|e| schema("schema", e))?;
-        let sid = format!("ses_urs{}", uuid::Uuid::now_v7().simple());
-        con.execute(
+    let sid = format!("ses_urs{}", uuid::Uuid::now_v7().simple());
+    con.execute(
             "INSERT INTO session (id,time_created,time_updated,title,version,project_id,slug,directory) VALUES (?1,0,0,'urs','0.1.0','urs','urs','.')",
             rusqlite::params![sid],
         )
         .map_err(|e| schema("session", e))?;
-        let mut losses = LossAccounting::default();
-        for node in &graph.nodes {
-            let mid = format!("msg_urs{:06}", node.seq);
-            let data = message_data(node, &mut losses);
-            con.execute(
+    let mut losses = LossAccounting::default();
+    for node in &graph.nodes {
+        let mid = format!("msg_urs{:06}", node.seq);
+        let data = message_data(node, &mut losses);
+        con.execute(
                 "INSERT INTO message (id,session_id,time_created,time_updated,data) VALUES (?1,?2,?3,?3,?4)",
                 rusqlite::params![mid, sid, node.timestamp_unix_ms, data],
             )
             .map_err(|e| schema("message", e))?;
-            for (i, c) in node.content.iter().enumerate() {
-                let pid = format!("prt_urs{:06}{:03}", node.seq, i);
-                let pdata = part_data(c, &node.node_id, &mut losses);
-                con.execute(
+        for (i, c) in node.content.iter().enumerate() {
+            let pid = format!("prt_urs{:06}{:03}", node.seq, i);
+            let pdata = part_data(c, &node.node_id, &mut losses);
+            con.execute(
                     "INSERT INTO part (id,message_id,session_id,time_created,time_updated,data) VALUES (?1,?2,?3,?4,?4,?5)",
                     rusqlite::params![pid, mid, sid, node.timestamp_unix_ms, pdata],
                 )
                 .map_err(|e| schema("part", e))?;
-            }
         }
-        Ok(losses)
     }
+    Ok(losses)
 }
 
 fn message_data(node: &CanonicalNode, losses: &mut LossAccounting) -> String {

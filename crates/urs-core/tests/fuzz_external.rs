@@ -1,4 +1,4 @@
-//! Fuzz determinista sin dependencias (L4) sobre los 7 parsers de input externo.
+//! Fuzz determinista sin dependencias (L4) sobre los 8 parsers de input externo.
 //!
 //! Muta el corpus real y exige `Ok`/`Err` tipado, nunca panic. El numero de
 //! iteraciones se controla con `URS_FUZZ_ITERS` (por defecto 128 para CI;
@@ -12,6 +12,7 @@ use urs_core::claude_code::ClaudeCodeAdapter;
 use urs_core::deepseek::DeepSeekAdapter;
 use urs_core::fx::FxAdapter;
 use urs_core::kilo::KiloAdapter;
+use urs_core::mimo::MiMoAdapter;
 use urs_core::opencode::OpenCodeAdapter;
 use urs_core::pi::PiAdapter;
 
@@ -205,5 +206,15 @@ fn fuzz_fx() {
         "fx/log.jsonl",
         "jsonl",
         0x1319_8A2E_0370_7344,
+    );
+}
+
+#[test]
+fn fuzz_mimo() {
+    run_fuzz(
+        &MiMoAdapter::new(),
+        "mimo/mimo.db",
+        "db",
+        0x325F_C71D_2B3E_4A91,
     );
 }

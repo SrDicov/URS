@@ -7,6 +7,7 @@ pub mod claude_code;
 pub mod deepseek;
 pub mod fx;
 pub mod kilo;
+pub mod mimo;
 pub mod opencode;
 pub mod pi;
 pub mod plugin;

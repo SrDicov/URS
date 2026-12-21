@@ -6,6 +6,7 @@ use urs_core::claude_code::ClaudeCodeAdapter;
 use urs_core::deepseek::DeepSeekAdapter;
 use urs_core::fx::FxAdapter;
 use urs_core::kilo::KiloAdapter;
+use urs_core::mimo::MiMoAdapter;
 use urs_core::opencode::OpenCodeAdapter;
 use urs_core::pi::PiAdapter;
 use urs_core::{Adapter, UrsError};
@@ -14,13 +15,14 @@ fuzz_target!(|data: &[u8]| {
     if data.is_empty() {
         return;
     }
-    let sel = data[0] % 7;
+    let sel = data[0] % 8;
     let payload = &data[1..];
     let ext = match sel {
         0..=2 => "jsonl",
         3 => "db",
         4 => "zstd",
         5 => "db",
+        6 => "db",
         _ => "jsonl",
     };
     let path: PathBuf = std::env::temp_dir().join(format!(
@@ -37,6 +39,7 @@ fuzz_target!(|data: &[u8]| {
         3 => &OpenCodeAdapter::new(),
         4 => &DeepSeekAdapter::new(),
         5 => &KiloAdapter::new(),
+        6 => &MiMoAdapter::new(),
         _ => &FxAdapter::new(),
     };
     let _: Result<_, UrsError> = adapter.decode(&path);
