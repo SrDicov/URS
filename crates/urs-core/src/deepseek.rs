@@ -43,6 +43,10 @@ fn io_err(path: &Path, e: std::io::Error) -> UrsError {
     }
 }
 
+/// Tope duro de salida descomprimida anti decompression-bomb.
+/// ponytail: cap fijo 512 MiB, upgrade = configurable/streaming si el corpus supera sesiones de ese tamano.
+const ZSTD_MAX_OUT: usize = 512 * 1024 * 1024;
+
 fn zstd_decompress(path: &Path) -> Result<Vec<u8>, UrsError> {
     let mut child = Command::new("zstd")
         .args(["-dc", "--stdout"])
@@ -52,13 +56,24 @@ fn zstd_decompress(path: &Path) -> Result<Vec<u8>, UrsError> {
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| io_err(Path::new("zstd"), e))?;
+    let stdout = child.stdout.take().ok_or(UrsError::Schema {
+        field: "zstd",
+        msg: "stdout no capturado".into(),
+    })?;
     let mut out = Vec::new();
-    child
-        .stdout
-        .take()
-        .expect("stdout piped")
+    // Lee como maximo cap+1 bytes: si sobra, es bomba o archivo gigante -> kill + error.
+    stdout
+        .take(ZSTD_MAX_OUT as u64 + 1)
         .read_to_end(&mut out)
         .map_err(|e| io_err(path, e))?;
+    if out.len() > ZSTD_MAX_OUT {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(UrsError::Schema {
+            field: "zstd",
+            msg: format!("salida excede tope de {ZSTD_MAX_OUT} bytes"),
+        });
+    }
     let status = child.wait().map_err(|e| io_err(path, e))?;
     if !status.success() {
         return Err(UrsError::Schema {
@@ -81,12 +96,12 @@ fn zstd_compress_to(path: &Path, data: &[u8]) -> Result<(), UrsError> {
         .stderr(Stdio::piped())
         .spawn()
         .map_err(|e| io_err(Path::new("zstd"), e))?;
-    child
-        .stdin
-        .take()
-        .expect("stdin piped")
-        .write_all(data)
-        .map_err(|e| io_err(path, e))?;
+    let mut stdin = child.stdin.take().ok_or(UrsError::Schema {
+        field: "zstd",
+        msg: "stdin no capturado".into(),
+    })?;
+    stdin.write_all(data).map_err(|e| io_err(path, e))?;
+    drop(stdin);
     let status = child.wait().map_err(|e| io_err(path, e))?;
     if !status.success() {
         return Err(UrsError::Schema {

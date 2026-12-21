@@ -35,7 +35,9 @@ fn parse_iso_ms(s: &str) -> i64 {
     if b.len() < 19 {
         return 0;
     }
-    let num = |a: usize, b2: usize| -> i64 { s[a..b2].parse().unwrap_or(0) };
+    // .get() evita panic si el indice cae a mitad de un char UTF-8 multibyte.
+    let num =
+        |a: usize, b2: usize| -> i64 { s.get(a..b2).and_then(|x| x.parse().ok()).unwrap_or(0) };
     let (y, mo, d, h, mi, sec) = (
         num(0, 4),
         num(5, 7),
@@ -55,7 +57,9 @@ fn parse_iso_ms(s: &str) -> i64 {
     let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
     let days = era * 146097 + doe - 719468;
     let frac_ms = if s.len() > 20 && s.as_bytes()[19] == b'.' {
-        let raw = &s[20..s.len().saturating_sub(1).max(20)];
+        let raw = s
+            .get(20..s.len().saturating_sub(1).max(20))
+            .unwrap_or_default();
         let mut v: i64 = raw.parse().unwrap_or(0);
         for _ in raw.len()..3 {
             v *= 10;
