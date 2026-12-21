@@ -595,13 +595,251 @@ impl Adapter for DeepSeekAdapter {
             .collect::<Vec<_>>()
             .join("\n")
             + "\n";
-        let dest = out
-            .join(project_key(&cwd))
-            .join(&session_id)
-            .join("session.v4.jsonl.zstd");
+        let key = project_key(&cwd);
+        let rel = format!("{key}/{session_id}/session.v4.jsonl.zstd");
+        let dest = out.join(&rel);
         zstd_compress_to(&dest, body.as_bytes())?;
+        let ws = serde_json::json!({
+            "version": 1,
+            "workspaces": {
+                key: {
+                    "cwd": cwd,
+                    "sessions": [{
+                        "id": session_id,
+                        "file": rel,
+                        "createdAt": created,
+                        "schemaVersion": 4,
+                    }],
+                },
+            },
+        });
+        let ws_path = out.join("workspace.json");
+        let ws_tmp = out.join("workspace.json.tmp");
+        let ws_body = serde_json::to_string_pretty(&ws).map_err(|e| UrsError::Schema {
+            field: "workspace.json",
+            msg: e.to_string(),
+        })?;
+        std::fs::write(&ws_tmp, ws_body).map_err(|e| io_err(&ws_tmp, e))?;
+        std::fs::rename(&ws_tmp, &ws_path).map_err(|e| io_err(&ws_path, e))?;
         Ok(losses)
     }
+}
+
+fn arg_str(v: Option<&serde_json::Value>) -> String {
+    match v {
+        Some(serde_json::Value::String(s)) => s.clone(),
+        Some(other) => other.to_string(),
+        None => String::new(),
+    }
+}
+
+/// Valida el contrato DSH v4 sobre JSONL ya descomprimido:
+/// header `session` v4, `seq` contiguo desde 0, `surfaceOp:"append"` en eventos
+/// de superficie, `tool/call` emparejado con el `tool-call` anunciado, y
+/// `session/end-seed` como último evento.
+pub fn validate_v4(text: &str) -> Result<(), UrsError> {
+    const SURFACE: [&str; 5] = [
+        "system/message",
+        "user/message",
+        "developer/message",
+        "assistant/message",
+        "tool/result",
+    ];
+    let mut saw_header = false;
+    let mut expected_seq: i64 = 0;
+    let mut last_type = String::new();
+    let mut announced: Vec<(String, String, String)> = Vec::new();
+    for (idx, raw) in text.lines().enumerate() {
+        let line = raw.trim();
+        if line.is_empty() {
+            continue;
+        }
+        let v: serde_json::Value = serde_json::from_str(line).map_err(|e| UrsError::Parse {
+            line: idx + 1,
+            msg: e.to_string(),
+        })?;
+        let ty = v.get("type").and_then(|t| t.as_str()).unwrap_or("");
+        if !saw_header {
+            if ty != "session" {
+                return Err(UrsError::Validation {
+                    msg: format!(
+                        "linea {}: primera linea debe ser session, got {ty}",
+                        idx + 1
+                    ),
+                });
+            }
+            let ver = v.get("version").and_then(|x| x.as_i64()).unwrap_or(-1);
+            if ver != 4 {
+                return Err(UrsError::Validation {
+                    msg: format!("session version {ver}, se exige 4"),
+                });
+            }
+            saw_header = true;
+            last_type = ty.to_string();
+            continue;
+        }
+        let seq = v
+            .get("seq")
+            .and_then(|s| s.as_i64())
+            .ok_or_else(|| UrsError::Validation {
+                msg: format!("linea {}: evento {ty} sin seq", idx + 1),
+            })?;
+        if seq != expected_seq {
+            return Err(UrsError::Validation {
+                msg: format!(
+                    "seq no contiguo en linea {}: {seq} != {expected_seq}",
+                    idx + 1
+                ),
+            });
+        }
+        expected_seq += 1;
+        if SURFACE.contains(&ty) && v.get("surfaceOp").and_then(|x| x.as_str()) != Some("append") {
+            return Err(UrsError::Validation {
+                msg: format!("linea {}: {ty} exige surfaceOp=append", idx + 1),
+            });
+        }
+        if ty == "assistant/message"
+            && let Some(blocks) = v
+                .pointer("/data/message/content")
+                .and_then(|c| c.as_array())
+        {
+            {
+                for b in blocks {
+                    let bt = b.get("type").and_then(|x| x.as_str()).unwrap_or("");
+                    if matches!(bt, "tool-call" | "tool_call" | "tool_use") {
+                        announced.push((
+                            b.get("id")
+                                .and_then(|x| x.as_str())
+                                .unwrap_or("")
+                                .to_string(),
+                            b.get("name")
+                                .and_then(|x| x.as_str())
+                                .unwrap_or("")
+                                .to_string(),
+                            arg_str(b.get("arguments")),
+                        ));
+                    }
+                }
+            }
+        }
+        if ty == "tool/call" {
+            let d = v.get("data").cloned().unwrap_or_default();
+            let call = (
+                d.get("callId")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .to_string(),
+                d.get("name")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .to_string(),
+                arg_str(d.get("arguments")),
+            );
+            let Some(pos) = announced.iter().position(|a| *a == call) else {
+                return Err(UrsError::Validation {
+                    msg: format!("tool/call sin tool-call anunciado: {}", call.0),
+                });
+            };
+            announced.remove(pos);
+        }
+        last_type = ty.to_string();
+    }
+    if !saw_header {
+        return Err(UrsError::Validation {
+            msg: "vacio: falta header session".into(),
+        });
+    }
+    if !announced.is_empty() {
+        return Err(UrsError::Validation {
+            msg: format!("{} tool-call anunciados sin tool/call", announced.len()),
+        });
+    }
+    if last_type != "session/end-seed" {
+        return Err(UrsError::Validation {
+            msg: format!("ultimo evento {last_type}, se exige session/end-seed"),
+        });
+    }
+    Ok(())
+}
+
+/// Igual que `validate_v4` pero leyendo `.zstd` o `.jsonl` de disco.
+pub fn validate_v4_file(path: &Path) -> Result<(), UrsError> {
+    let raw = if path.extension().is_some_and(|e| e == "zstd") {
+        zstd_decompress(path)?
+    } else {
+        std::fs::read(path).map_err(|e| io_err(path, e))?
+    };
+    validate_v4(&String::from_utf8_lossy(&raw))
+}
+
+/// Instala en `dsh_home` (p. ej. `~/.dsh`) la sesión generada en `staging_out`.
+/// Exige `yes=true`; sin él no toca disco. Escritura atómica de `workspace.json`.
+pub fn install_session(staging_out: &Path, dsh_home: &Path, yes: bool) -> Result<(), UrsError> {
+    if !yes {
+        return Err(UrsError::Validation {
+            msg: "install requiere --yes".into(),
+        });
+    }
+    let ws_src = staging_out.join("workspace.json");
+    let ws_text = std::fs::read_to_string(&ws_src).map_err(|e| io_err(&ws_src, e))?;
+    let ws: serde_json::Value = serde_json::from_str(&ws_text).map_err(|e| UrsError::Parse {
+        line: 1,
+        msg: e.to_string(),
+    })?;
+    let mut entries: Vec<String> = Vec::new();
+    if let Some(map) = ws.get("workspaces").and_then(|w| w.as_object()) {
+        for (_k, w) in map {
+            if let Some(sessions) = w.get("sessions").and_then(|s| s.as_array()) {
+                for s in sessions {
+                    if let Some(rel) = s.get("file").and_then(|f| f.as_str()) {
+                        entries.push(rel.to_string());
+                    }
+                }
+            }
+        }
+    }
+    if entries.is_empty() {
+        return Err(UrsError::Schema {
+            field: "workspace.json",
+            msg: "sin sesiones a instalar".into(),
+        });
+    }
+    for rel in &entries {
+        let src = staging_out.join(rel);
+        let dst = dsh_home.join(rel);
+        validate_v4_file(&src)?;
+        if let Some(parent) = dst.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| io_err(parent, e))?;
+        }
+        let bytes = std::fs::read(&src).map_err(|e| io_err(&src, e))?;
+        std::fs::write(&dst, bytes).map_err(|e| io_err(&dst, e))?;
+    }
+    std::fs::create_dir_all(dsh_home).map_err(|e| io_err(dsh_home, e))?;
+    let dst_ws = dsh_home.join("workspace.json");
+    let tmp_ws = dsh_home.join("workspace.json.tmp");
+    let mut merged = if dst_ws.exists() {
+        std::fs::read_to_string(&dst_ws)
+            .ok()
+            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+            .unwrap_or_else(|| serde_json::json!({"version":1,"workspaces":{}}))
+    } else {
+        serde_json::json!({"version":1,"workspaces":{}})
+    };
+    if let (Some(m_dst), Some(m_src)) = (
+        merged.get_mut("workspaces").and_then(|w| w.as_object_mut()),
+        ws.get("workspaces").and_then(|w| w.as_object()),
+    ) {
+        for (k, v) in m_src {
+            m_dst.insert(k.clone(), v.clone());
+        }
+    }
+    let body = serde_json::to_string_pretty(&merged).map_err(|e| UrsError::Schema {
+        field: "workspace.json",
+        msg: e.to_string(),
+    })?;
+    std::fs::write(&tmp_ws, body).map_err(|e| io_err(&tmp_ws, e))?;
+    std::fs::rename(&tmp_ws, &dst_ws).map_err(|e| io_err(&dst_ws, e))?;
+    Ok(())
 }
 
 fn arguments_string(c: &ContentBlock) -> String {

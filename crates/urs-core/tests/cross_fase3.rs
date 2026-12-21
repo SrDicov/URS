@@ -34,6 +34,15 @@ fn assert_semantic_eq(a: &CanonicalGraph, b: &CanonicalGraph, ctx: &str) {
     }
 }
 
+fn first_dir(p: &std::path::Path) -> std::path::PathBuf {
+    std::fs::read_dir(p)
+        .unwrap()
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .find(|x| x.is_dir())
+        .expect("subdir")
+}
+
 fn tmpdir(tag: &str) -> PathBuf {
     let p = std::env::temp_dir().join(format!("urs-x3-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&p);
@@ -66,17 +75,9 @@ fn roundtrip_deepseek() {
     assert!(!losses.losses.is_empty(), "eventos de control contados");
     let out = tmpdir("ds");
     d.encode(&g1, &out).expect("encode staging");
-    let staged = std::fs::read_dir(&out)
-        .unwrap()
-        .filter_map(|e| e.ok())
-        .next()
-        .expect("projkey dir");
-    let sess = std::fs::read_dir(staged.path())
-        .unwrap()
-        .filter_map(|e| e.ok())
-        .next()
-        .expect("session dir");
-    let file = sess.path().join("session.v4.jsonl.zstd");
+    let staged = first_dir(&out);
+    let sess = first_dir(&staged);
+    let file = sess.join("session.v4.jsonl.zstd");
     assert!(file.exists(), "artefacto zstd en staging");
     let (g2, _) = d.decode(&file).expect("re-decode deepseek");
     // El system inicial fijo de encode no estaba en el corpus real: g2 tiene 1 nodo extra.
@@ -163,18 +164,10 @@ fn cross_antigravity_opencode_deepseek() {
     // antigravity -> deepseek -> antigravity (system fijo de deepseek se cuenta como diferencia)
     let out4 = tmpdir("ag-ds");
     let losses_ds_enc = ds.encode(&g_ag, &out4).expect("ds encode");
-    let staged = std::fs::read_dir(&out4)
-        .unwrap()
-        .filter_map(|e| e.ok())
-        .next()
-        .unwrap();
-    let sess = std::fs::read_dir(staged.path())
-        .unwrap()
-        .filter_map(|e| e.ok())
-        .next()
-        .unwrap();
+    let staged = first_dir(&out4);
+    let sess = first_dir(&staged);
     let (g_ds, _) = ds
-        .decode(&sess.path().join("session.v4.jsonl.zstd"))
+        .decode(&sess.join("session.v4.jsonl.zstd"))
         .expect("ds decode");
     assert_eq!(
         g_ds.nodes.len(),
@@ -262,17 +255,9 @@ fn deepseek_encode_structure_valid_v4() {
     let (g1, _) = ds.decode(&src).unwrap();
     let out = tmpdir("ds-v4");
     ds.encode(&g1, &out).unwrap();
-    let staged = std::fs::read_dir(&out)
-        .unwrap()
-        .filter_map(|e| e.ok())
-        .next()
-        .unwrap();
-    let sess = std::fs::read_dir(staged.path())
-        .unwrap()
-        .filter_map(|e| e.ok())
-        .next()
-        .unwrap();
-    let file = sess.path().join("session.v4.jsonl.zstd");
+    let staged = first_dir(&out);
+    let sess = first_dir(&staged);
+    let file = sess.join("session.v4.jsonl.zstd");
     let mut cmd = std::process::Command::new("zstd");
     cmd.args(["-dc"]).arg(&file);
     let output = cmd.output().expect("zstd -dc");
@@ -355,4 +340,84 @@ fn roundtrip_fx() {
     let (g2, _) = a.decode(&out.join("log.jsonl")).expect("re-decode fx");
     let _ = std::fs::remove_dir_all(&out);
     assert_semantic_eq(&g1, &g2, "fx");
+}
+
+#[test]
+fn dsh_schema_v4_and_install() {
+    let d = DeepSeekAdapter::new();
+    let src = corpus("deepseek/session-4410ca29/session.v4.jsonl.zstd");
+    let (g1, _) = d.decode(&src).expect("decode deepseek real");
+
+    let out = tmpdir("dsh-install");
+    d.encode(&g1, &out).expect("encode staging");
+    let ws_text =
+        std::fs::read_to_string(out.join("workspace.json")).expect("workspace.json staging");
+    let ws: serde_json::Value = serde_json::from_str(&ws_text).expect("workspace json");
+    let ws_map = ws["workspaces"].as_object().expect("workspaces obj");
+    let rel = ws_map.values().next().expect("workspace entry")["sessions"][0]["file"]
+        .as_str()
+        .expect("file rel")
+        .to_string();
+    let file = out.join(&rel);
+    urs_core::deepseek::validate_v4_file(&file).expect("schema v4 valido en staging");
+
+    // Negativos del validador sobre un v4 minimo.
+    let hdr = r#"{"type":"session","version":4,"id":"s","createdAt":0,"cwd":"."}"#;
+    let sys = r#"{"type":"system/message","seq":0,"time":0,"data":{},"surfaceOp":"append"}"#;
+    let end = r#"{"type":"session/end-seed","seq":1,"time":0,"data":{}}"#;
+    assert!(urs_core::deepseek::validate_v4(&format!("{hdr}\n{sys}\n{end}\n")).is_ok());
+    assert!(
+        urs_core::deepseek::validate_v4(&format!(
+            "{hdr}\n{}\n{end}\n",
+            r#"{"type":"system/message","seq":0,"time":0,"data":{}}"#
+        ))
+        .is_err(),
+        "sin surfaceOp debe fallar"
+    );
+    assert!(
+        urs_core::deepseek::validate_v4(&format!(
+            "{hdr}\n{}\n{end}\n",
+            r#"{"type":"system/message","seq":5,"time":0,"data":{},"surfaceOp":"append"}"#
+        ))
+        .is_err(),
+        "seq no contiguo debe fallar"
+    );
+    assert!(
+        urs_core::deepseek::validate_v4(&format!("{hdr}\n{sys}\n")).is_err(),
+        "sin session/end-seed debe fallar"
+    );
+    assert!(
+        urs_core::deepseek::validate_v4(&format!(
+            "{}\n{sys}\n{end}\n",
+            r#"{"type":"session","version":3,"id":"s","createdAt":0,"cwd":"."}"#
+        ))
+        .is_err(),
+        "version != 4 debe fallar"
+    );
+
+    // Install: sin --yes no toca disco; con --yes instala y re-decodes.
+    let home = tmpdir("dsh-home");
+    assert!(
+        urs_core::deepseek::install_session(&out, &home, false).is_err(),
+        "install sin --yes debe rechazar"
+    );
+    assert!(
+        !home.join("workspace.json").exists(),
+        "sin --yes no escribe"
+    );
+    urs_core::deepseek::install_session(&out, &home, true).expect("install con --yes");
+    let installed = home.join(&rel);
+    urs_core::deepseek::validate_v4_file(&installed).expect("instalada valida v4");
+    assert!(
+        home.join("workspace.json").exists(),
+        "workspace.json instalado"
+    );
+    let (g2, _) = d.decode(&installed).expect("re-decode instalada");
+    assert_eq!(
+        g2.nodes.len(),
+        g1.nodes.len() + 1,
+        "system fijo + nodos reales"
+    );
+    let _ = std::fs::remove_dir_all(&out);
+    let _ = std::fs::remove_dir_all(&home);
 }
