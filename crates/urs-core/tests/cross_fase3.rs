@@ -293,3 +293,18 @@ fn deepseek_encode_structure_valid_v4() {
     assert!(lines.last().unwrap().contains("session/end-seed"));
     let _ = std::fs::remove_dir_all(&out);
 }
+
+#[test]
+fn antigravity_multibyte_timestamp_no_panic() {
+    // Regresion L3 (fuzz iter 4527): 'ó' ocupa bytes 7..9; el slice [8..10]
+    // caia a mitad de char UTF-8 -> panic en parse_iso_ms antes del fix.
+    let line = r#"{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","status":"DONE","created_at":"1234567ó123456789012","content":"<USER_REQUEST>\nhola\n</USER_REQUEST>"}"#;
+    let p = std::env::temp_dir().join(format!("urs-x3-multibyte-{}.jsonl", std::process::id()));
+    std::fs::write(&p, format!("{line}\n")).expect("write repro");
+    let r = AntigravityAdapter::new().decode(&p);
+    let _ = std::fs::remove_file(&p);
+    assert!(
+        r.is_ok(),
+        "timestamp UTF-8 multibyte debe dar Ok tipado, nunca panic: {r:?}"
+    );
+}

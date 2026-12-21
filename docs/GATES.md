@@ -234,3 +234,43 @@ $ cargo run -q -p urs-cli -- decode antigravity tests/corpus/fuzz/antigravity-45
 Verificación de honestidad: `roundtrip_antigravity` y `roundtrip_deepseek` usan
 `assert_semantic_eq` (`cross_fase3.rs:17-35`), que compara `kind`, `actor_role` y bloques
 (`block_type`, `text`, `call_id`, `tool`), no solo `node_count`.
+
+## Auditoría adversarial — RONDA 2 (2026-12-21): timeout zstd + fail-before/pass-after
+
+Cierra los huecos de la ronda 1: timeout de reloj real para `zstd` y prueba
+de fallo previo/paso posterior de la regresión UTF-8.
+
+- `deepseek.rs`: `zstd_decompress` ahora lee stdout en un hilo y el hilo principal
+  impone un deadline (`ZSTD_TIMEOUT_MS_DEFAULT=30s`); al expirar hace `kill()` +
+  `wait()` + `join()` y devuelve `UrsError::Schema { field:"zstd", msg:"timeout..." }`.
+  Hooks de entorno solo para tests: `URS_ZSTD_BIN`, `URS_ZSTD_TIMEOUT_MS`, `URS_ZSTD_MAX_OUT`.
+- Regresión movida a `tests/cross_fase3.rs` (L3): `antigravity_multibyte_timestamp_no_panic`.
+
+Prueba fail-before / pass-after del panic UTF-8:
+```text
+$ git checkout 38c70ce -- crates/urs-core/src/pi.rs   # código previo al fix
+$ cargo test --test cross_fase3 antigravity_multibyte_timestamp_no_panic
+test antigravity_multibyte_timestamp_no_panic ... FAILED
+panicked at pi.rs:38:47: start byte index 8 is not a char boundary; it is inside 'ó'
+$ git checkout HEAD -- crates/urs-core/src/pi.rs      # fix actual
+$ cargo test --test cross_fase3 antigravity_multibyte_timestamp_no_panic
+test antigravity_multibyte_timestamp_no_panic ... ok
+```
+
+Tests de timeout y tope con zstd falso (procesos aislados):
+```text
+$ cargo test --test zstd_timeout
+zstd_timeout_kills_hanging_process ... ok   (0.30s: script `exec sleep 60` matado a 300ms)
+$ cargo test --test zstd_cap
+zstd_output_cap_kills_flood ... ok           (script emite 8192B, cap 1024 -> Schema tope)
+```
+
+Suite y gates finales:
+```text
+$ cargo test --workspace -> 25 passed; 0 failed
+$ cargo clippy --workspace --all-targets -- -D warnings -> limpio
+$ cargo audit -> exit 0 ; cargo deny check -> advisories/bans/licenses/sources ok
+$ grep -rn "\.unwrap()\|\.expect(" crates/*/src | wc -l -> 0
+$ URS_FUZZ_ITERS=10000 cargo test --test fuzz_external -> 5 ok, 0 panic (10k/adaptador)
+$ cargo +nightly fuzz run fuzz_external -- -runs=10000 -> Done 10000 runs in 4s
+```

@@ -21,6 +21,9 @@ use crate::{
 use std::io::{Read, Write};
 use std::path::Path;
 use std::process::{Command, Stdio};
+use std::sync::mpsc;
+use std::thread;
+use std::time::{Duration, Instant};
 
 pub struct DeepSeekAdapter;
 
@@ -46,32 +49,86 @@ fn io_err(path: &Path, e: std::io::Error) -> UrsError {
 /// Tope duro de salida descomprimida anti decompression-bomb.
 /// ponytail: cap fijo 512 MiB, upgrade = configurable/streaming si el corpus supera sesiones de ese tamano.
 const ZSTD_MAX_OUT: usize = 512 * 1024 * 1024;
+/// Plazo de reloj para que el subproceso zstd termine; al expirar se mata.
+const ZSTD_TIMEOUT_MS_DEFAULT: u64 = 30_000;
+
+// Hooks de entorno para tests deterministicos (zstd falso/lento); en prod usan default.
+fn zstd_bin() -> String {
+    std::env::var("URS_ZSTD_BIN").unwrap_or_else(|_| "zstd".to_string())
+}
+
+fn zstd_timeout() -> Duration {
+    let ms = std::env::var("URS_ZSTD_TIMEOUT_MS")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(ZSTD_TIMEOUT_MS_DEFAULT);
+    Duration::from_millis(ms)
+}
+
+fn zstd_max_out() -> usize {
+    std::env::var("URS_ZSTD_MAX_OUT")
+        .ok()
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(ZSTD_MAX_OUT)
+}
 
 fn zstd_decompress(path: &Path) -> Result<Vec<u8>, UrsError> {
-    let mut child = Command::new("zstd")
+    let mut child = Command::new(zstd_bin())
         .args(["-dc", "--stdout"])
         .arg(path)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+        .stderr(Stdio::null())
         .spawn()
         .map_err(|e| io_err(Path::new("zstd"), e))?;
     let stdout = child.stdout.take().ok_or(UrsError::Schema {
         field: "zstd",
         msg: "stdout no capturado".into(),
     })?;
-    let mut out = Vec::new();
-    // Lee como maximo cap+1 bytes: si sobra, es bomba o archivo gigante -> kill + error.
-    stdout
-        .take(ZSTD_MAX_OUT as u64 + 1)
-        .read_to_end(&mut out)
-        .map_err(|e| io_err(path, e))?;
-    if out.len() > ZSTD_MAX_OUT {
+    let max_out = zstd_max_out();
+    // Lector en hilo aparte para que el hilo principal pueda imponer un deadline real.
+    let (tx, rx) = mpsc::channel();
+    let reader = thread::spawn(move || {
+        let mut out = Vec::new();
+        // Lee como maximo cap+1 bytes: si sobra, es bomba o archivo gigante.
+        let res = stdout.take(max_out as u64 + 1).read_to_end(&mut out);
+        let _ = tx.send((res, out));
+    });
+    let deadline = Instant::now() + zstd_timeout();
+    let (res, out) = loop {
+        match rx.try_recv() {
+            Ok(v) => break v,
+            Err(mpsc::TryRecvError::Disconnected) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                let _ = reader.join();
+                return Err(UrsError::Schema {
+                    field: "zstd",
+                    msg: "lector zstd termino anormalmente".into(),
+                });
+            }
+            Err(mpsc::TryRecvError::Empty) => {
+                if Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    let _ = reader.join();
+                    return Err(UrsError::Schema {
+                        field: "zstd",
+                        msg: format!("timeout tras {} ms", zstd_timeout().as_millis()),
+                    });
+                }
+                thread::sleep(Duration::from_millis(5));
+            }
+        }
+    };
+    let _ = reader.join();
+    res.map_err(|e| io_err(path, e))?;
+    if out.len() > max_out {
         let _ = child.kill();
         let _ = child.wait();
         return Err(UrsError::Schema {
             field: "zstd",
-            msg: format!("salida excede tope de {ZSTD_MAX_OUT} bytes"),
+            msg: format!("salida excede tope de {max_out} bytes"),
         });
     }
     let status = child.wait().map_err(|e| io_err(path, e))?;
@@ -88,12 +145,13 @@ fn zstd_compress_to(path: &Path, data: &[u8]) -> Result<(), UrsError> {
     if let Some(parent) = path.parent() {
         std::fs::create_dir_all(parent).map_err(|e| io_err(parent, e))?;
     }
-    let mut child = Command::new("zstd")
+    // ponytail: encode no parsea input externo; el timeout de reloj cubre decode (input no confiable).
+    let mut child = Command::new(zstd_bin())
         .args(["-q", "-f", "-o"])
         .arg(path)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
-        .stderr(Stdio::piped())
+        .stderr(Stdio::null())
         .spawn()
         .map_err(|e| io_err(Path::new("zstd"), e))?;
     let mut stdin = child.stdin.take().ok_or(UrsError::Schema {

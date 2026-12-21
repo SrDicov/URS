@@ -5,7 +5,8 @@
 - `ENV.md`: inventario verificado (skills, MCPs, subagentes, bins, sistema).
 - `SPEC.md`: congelado — 5 `Kind`, `CanonicalNode`, `LossAccounting`, `trait Adapter`.
 - `cargo build --workspace`: 0 warnings.
-- `cargo test --workspace`: **23 pass / 0 fail** (17 MVP + 5 fuzz + 1 regresión audit).
+- `cargo test --workspace`: **25 pass / 0 fail** (17 MVP + 5 fuzz + 1 regresión + 2 zstd timeout/cap).
+- zstd con timeout de reloj real (kill al expirar) y tope 512 MiB, ambos con test aislado.
 - Auditoría adversarial (`AUDIT.md`): fuzz 50k iter (10k/adaptador) 0 panic;
   cargo-fuzz ASan 10k runs 0 crash; CVE SQLite cerrado; panic UTF-8 en `parse_iso_ms` corregido;
   unwrap/expect en `src` = 0. Evidencia en `audit_baseline.txt` y `docs/GATES.md`.
