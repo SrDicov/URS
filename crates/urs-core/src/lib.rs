@@ -4,6 +4,7 @@
 
 pub mod antigravity;
 pub mod claude_code;
+pub mod codex;
 pub mod deepseek;
 pub mod fx;
 pub mod hermes;
@@ -12,6 +13,7 @@ pub mod mimo;
 pub mod opencode;
 pub mod pi;
 pub mod plugin;
+pub mod qwen;
 pub mod secrets;
 pub mod sqlite_family;
 pub mod zcode;

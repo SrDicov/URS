@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use urs_core::Adapter;
 use urs_core::antigravity::AntigravityAdapter;
 use urs_core::claude_code::ClaudeCodeAdapter;
+use urs_core::codex::CodexAdapter;
 use urs_core::deepseek::DeepSeekAdapter;
 use urs_core::fx::FxAdapter;
 use urs_core::hermes::HermesAdapter;
@@ -16,6 +17,7 @@ use urs_core::kilo::KiloAdapter;
 use urs_core::mimo::MiMoAdapter;
 use urs_core::opencode::OpenCodeAdapter;
 use urs_core::pi::PiAdapter;
+use urs_core::qwen::QwenAdapter;
 use urs_core::zcode::ZCodeAdapter;
 
 fn corpus(rel: &str) -> PathBuf {
@@ -238,5 +240,25 @@ fn fuzz_hermes() {
         "hermes/state.db",
         "db",
         0x44B1_8E27_C93A_5F60,
+    );
+}
+
+#[test]
+fn fuzz_codex() {
+    run_fuzz(
+        &CodexAdapter::new(),
+        "codex/rollout.jsonl",
+        "jsonl",
+        0x5C3E_9A41_B2D7_6F08,
+    );
+}
+
+#[test]
+fn fuzz_qwen() {
+    run_fuzz(
+        &QwenAdapter::new(),
+        "qwen/chat.jsonl",
+        "jsonl",
+        0x7D2A_4F63_E8B1_9C55,
     );
 }

@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use std::process::exit;
 use urs_core::antigravity::AntigravityAdapter;
 use urs_core::claude_code::ClaudeCodeAdapter;
+use urs_core::codex::CodexAdapter;
 use urs_core::deepseek::DeepSeekAdapter;
 use urs_core::fx::FxAdapter;
 use urs_core::hermes::HermesAdapter;
@@ -12,12 +13,13 @@ use urs_core::mimo::MiMoAdapter;
 use urs_core::opencode::OpenCodeAdapter;
 use urs_core::pi::PiAdapter;
 use urs_core::plugin::PluginAdapter;
+use urs_core::qwen::QwenAdapter;
 use urs_core::zcode::ZCodeAdapter;
 use urs_core::{Adapter, CanonicalGraph, LossAccounting, read_graph, write_graph};
 
 const HELP: &str = "urs — Unified Resumable Session
 uso:
-  urs decode <pi|claude-code|opencode|kilo|mimo|zcode|hermes|fx|antigravity|deepseek> <session-path> --out <urs-dir> [--redact-secrets] [--key-file F]
+  urs decode <pi|claude-code|codex|qwen|opencode|kilo|mimo|zcode|hermes|fx|antigravity|deepseek> <session-path> --out <urs-dir> [--redact-secrets] [--key-file F]
   urs encode <harness> <urs-dir> --out <native-out> [--dry-run|--yes] [--unredact] [--key-file F]
   urs inspect <urs-dir>
   urs unredact <urs-dir> --out <urs-dir-out> [--key-file F]
@@ -70,6 +72,8 @@ fn main() {
             > = match harness {
                 "pi" => PiAdapter::new().decode(&src),
                 "claude-code" => ClaudeCodeAdapter::new().decode(&src),
+                "codex" => CodexAdapter::new().decode(&src),
+                "qwen" => QwenAdapter::new().decode(&src),
                 "opencode" => OpenCodeAdapter::new().decode(&src),
                 "kilo" => KiloAdapter::new().decode(&src),
                 "mimo" => MiMoAdapter::new().decode(&src),
@@ -287,6 +291,8 @@ fn main() {
                     let result = match harness {
                         "pi" => PiAdapter::new().encode(&graph, &out),
                         "claude-code" => ClaudeCodeAdapter::new().encode(&graph, &out),
+                        "codex" => CodexAdapter::new().encode(&graph, &out),
+                        "qwen" => QwenAdapter::new().encode(&graph, &out),
                         "opencode" => OpenCodeAdapter::new().encode(&graph, &out),
                         "kilo" => KiloAdapter::new().encode(&graph, &out),
                         "mimo" => MiMoAdapter::new().encode(&graph, &out),

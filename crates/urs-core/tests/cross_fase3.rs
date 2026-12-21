@@ -1,9 +1,11 @@
 use std::path::PathBuf;
 use urs_core::antigravity::AntigravityAdapter;
+use urs_core::codex::CodexAdapter;
 use urs_core::deepseek::DeepSeekAdapter;
 use urs_core::hermes::HermesAdapter;
 use urs_core::mimo::MiMoAdapter;
 use urs_core::opencode::OpenCodeAdapter;
+use urs_core::qwen::QwenAdapter;
 use urs_core::zcode::ZCodeAdapter;
 use urs_core::{Adapter, CanonicalGraph, Kind};
 
@@ -571,5 +573,126 @@ fn roundtrip_hermes() {
     assert!(db.exists(), "state.db en staging");
     let (g2, _l2) = h.decode(&db).expect("re-decode hermes");
     assert_semantic_eq(&g1, &g2, "hermes roundtrip");
+    let _ = std::fs::remove_dir_all(&out);
+}
+
+#[test]
+fn roundtrip_codex() {
+    let c = CodexAdapter::new();
+    let src = corpus("codex/rollout.jsonl");
+    let (g1, losses) = c.decode(&src).expect("decode codex real");
+    assert!(!g1.nodes.is_empty(), "nodos reales codex");
+    assert!(
+        g1.nodes.iter().any(|n| n.kind == Kind::Reasoning),
+        "reasoning real presente"
+    );
+    assert!(
+        g1.nodes
+            .iter()
+            .flat_map(|n| n.content.iter())
+            .any(|b| b.block_type == "tool_call" && b.tool.as_deref() == Some("shell")),
+        "tool_call real presente"
+    );
+    assert!(
+        g1.nodes.iter().any(|n| n.kind == Kind::ToolResult),
+        "tool_result real presente"
+    );
+    assert!(
+        losses.losses.iter().any(|l| l.field.contains("event_msg")),
+        "event_msg no portable contado"
+    );
+    let out = tmpdir("codex");
+    c.encode(&g1, &out).expect("encode codex staging");
+    let file = out.join("rollout.jsonl");
+    assert!(file.exists(), "rollout.jsonl en staging");
+    let (g2, _) = c.decode(&file).expect("re-decode codex");
+    let _ = std::fs::remove_dir_all(&out);
+    assert_semantic_eq(&g1, &g2, "codex roundtrip");
+}
+
+#[test]
+fn roundtrip_qwen() {
+    let q = QwenAdapter::new();
+    let src = corpus("qwen/chat.jsonl");
+    let (g1, losses) = q.decode(&src).expect("decode qwen real");
+    assert!(!g1.nodes.is_empty(), "nodos reales qwen");
+    assert!(
+        g1.nodes.iter().any(|n| n.kind == Kind::Reasoning),
+        "thought real presente"
+    );
+    assert!(
+        g1.nodes
+            .iter()
+            .flat_map(|n| n.content.iter())
+            .any(|b| b.block_type == "tool_call" && b.tool.as_deref() == Some("shell")),
+        "tool_call real presente"
+    );
+    assert!(
+        g1.nodes.iter().any(|n| n.kind == Kind::ToolResult),
+        "tool_result real presente"
+    );
+    assert!(
+        losses
+            .losses
+            .iter()
+            .any(|l| l.field.contains("partMetadata")),
+        "metadatos de parte contados"
+    );
+    let out = tmpdir("qwen");
+    q.encode(&g1, &out).expect("encode qwen staging");
+    let file = std::fs::read_dir(&out)
+        .expect("staging dir")
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .find(|p| p.extension().and_then(|s| s.to_str()) == Some("jsonl"))
+        .expect("jsonl en staging");
+    assert!(file.exists(), "chat jsonl en staging");
+    let (g2, _) = q.decode(&file).expect("re-decode qwen");
+    let _ = std::fs::remove_dir_all(&out);
+    assert_semantic_eq(&g1, &g2, "qwen roundtrip");
+}
+
+#[test]
+fn roundtrip_deepseek_tool_native_shape() {
+    let ds = DeepSeekAdapter::new();
+    let src = corpus("deepseek/session-b386eae6/session.v4.jsonl.zstd");
+    let (g1, losses) = ds.decode(&src).expect("decode deepseek tool real");
+    assert!(
+        g1.nodes.iter().any(|n| n.kind == Kind::ToolResult),
+        "tool_result real presente"
+    );
+    assert!(
+        g1.nodes
+            .iter()
+            .flat_map(|n| n.content.iter())
+            .any(|c| c.block_type == "tool_call"),
+        "tool_call real presente"
+    );
+    assert!(!losses.losses.is_empty(), "eventos de control contados");
+    let out = tmpdir("ds-tool");
+    ds.encode(&g1, &out).expect("encode staging tool");
+    let staged = first_dir(&out);
+    let sess = first_dir(&staged);
+    let file = sess.join("session.v4.jsonl.zstd");
+    let (g2, _) = ds.decode(&file).expect("re-decode tool");
+    assert!(
+        g2.nodes.iter().any(|n| n.kind == Kind::ToolResult),
+        "tool_result sobrevive roundtrip"
+    );
+    let g1_first_system = g1
+        .nodes
+        .first()
+        .is_some_and(|n| n.kind == Kind::AssistantMessage && n.actor_role == "system");
+    if g1_first_system {
+        assert_semantic_eq(&g1, &g2, "deepseek tool roundtrip");
+    } else {
+        assert_semantic_eq(
+            &CanonicalGraph {
+                nodes: g2.nodes[1..].to_vec(),
+            },
+            &g1,
+            "deepseek tool roundtrip (sin system sintetico)",
+        );
+    }
     let _ = std::fs::remove_dir_all(&out);
 }

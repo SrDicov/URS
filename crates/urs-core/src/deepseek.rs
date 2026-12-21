@@ -284,7 +284,14 @@ impl Adapter for DeepSeekAdapter {
                     } else {
                         Kind::AssistantMessage
                     };
-                    let content = blocks_from_message(&data);
+                    let payload = if role == "user" {
+                        data.clone()
+                    } else {
+                        data.get("message")
+                            .cloned()
+                            .unwrap_or(serde_json::json!({}))
+                    };
+                    let content = blocks_from_message(&payload);
                     push(
                         &mut graph,
                         &mut last_node,
