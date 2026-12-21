@@ -376,11 +376,30 @@ ok (binario real; initialize + notificación + tools/list + JSON inválido + lis
 + inspect; EOF limpio)
 ```
 
-## P4 — Antigravity install nativo
+## P4 — Antigravity install nativo: UNVERIFIED (bloqueo técnico real)
 
-Pendiente/UNVERIFIED (ver FUTURE.md): requiere `agy` autenticado y Docker
-para oráculo; el host tiene `/usr/bin/docker` y `~/.local/bin/agy` pero el
-flujo de login OAuth no se completó en esta sesión. Se mantiene UNVERIFIED.
+Oráculo verificado en HOME aislado (`/tmp/agyhome`, copia de
+`~/.gemini/antigravity-cli` + `~/.config/antigravity`; nada real mutado):
+
+```text
+$ HOME=/tmp/agyhome agy -p "Responde exactamente: pong" --output-format text
+pong                                   (exit 0; sesión nueva 955f1b47-...)
+$ (copia brain + conversations/<id>.db con trajectory_meta.cascade_id
+   apuntando al uuid nuevo + fila en conversation_summaries.db)
+$ HOME=/tmp/agyhome agy --conversation 11111111-2222-4333-8444-555555555555     -p "Responde exactamente: continuacion" --output-format text
+continuacion                           (exit 0; `agy` reanudó el id instalado)
+```
+
+El layout nativo real es `~/.gemini/antigravity-cli/` (no `~/.gemini/brain`):
+`brain/<uuid>/.system_generated/logs/transcript.jsonl` +
+`conversations/<uuid>.db` + `conversation_summaries.db` +
+`jetbox_summaries_proto.pb`. El `conversations/<uuid>.db` guarda los pasos en
+`steps.step_payload` Protobuf opaco (blobs con estado de modelo/proveedor,
+p. ej. `08 0e 20 03 ... 9a 01 ...`), sin `.proto` ni esquema publicado, y
+`agy` no ofrece comando de import. Escribir un instalador nativo fiel de
+grafo arbitrario exigiría schema Protobuf propio; el oráculo de reanudación
+sí existe (arriba), pero el escritor no se certifica. **UNVERIFIED**, no se
+inventa payload.
 
 ## P5 — ZCode / MiMo / Hermes
 

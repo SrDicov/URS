@@ -8,7 +8,7 @@
 - Kilo: decode+encode staging implementados (ver GATES RONDA 3); legado pendiente
 - fx: decode+encode staging sobre `log.jsonl` implementados (ver GATES RONDA 3); blobs/artifacts completos y `session.json` offsets pendientes
 - DSH v4: `workspace.json` atómico y validación schema implementados (GATES RONDA 4); falta binario `dsh` real para verificación end-to-end
-- Antigravity install nativo (`brain/<uuid>/`, `conversation_summaries.db`, `jetbox_summaries_proto.pb`): decode/encode staging ya existen; install nativo UNVERIFIED sin oráculo autenticado `agy`+Docker
+- Antigravity install nativo (`~/.gemini/antigravity-cli/`: `brain/<uuid>/`, `conversations/<uuid>.db`, `conversation_summaries.db`, `jetbox_summaries_proto.pb`): decode/encode staging ya existen; oráculo `agy` en HOME aislado verificado (GATES RONDA 4), pero `steps.step_payload` es Protobuf opaco sin `.proto` y `agy` no importa sesiones -> UNVERIFIED
 - Plugins WIT/WASM (`wasmtime` como dependencia nueva): host JSON-RPC/stdio ya implementado (GATES RONDA 4); MCP read-only y tokenización reversible de secretos implementados
 - `blobs/<sha256>` para imágenes/tool-output grandes (>256KiB)
 - Branching/DAG nativo en encode (Fase 1 aplana a ruta lineal por `parent_id`)

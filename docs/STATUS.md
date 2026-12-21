@@ -37,8 +37,9 @@ implementan hasta tener al menos 1 sesión real; no se marcan verdes.
   staging + `install_session` atómico con `--yes`; test de schema y re-decode.
 - **P3 verde**: `urs mcp serve` JSON-RPC stdio sin red; tools `list`, `inspect`,
   `decode`, `encode-staging`.
-- **P4 Antigravity install nativo**: UNVERIFIED (oráculo Docker+`agy` no
-  completado; ver GATES RONDA 4).
+- **P4 Antigravity install nativo**: UNVERIFIED (oráculo `agy` en HOME aislado
+  verificado; bloqueo real: `steps.step_payload` Protobuf opaco sin `.proto` y
+  sin comando de import; ver GATES RONDA 4).
 - **P5**: ZCode/MiMo/Hermes siguen UNVERIFIED (sin corpus).
 - **P6 verde**: tokenización reversible `--redact-secrets`/`--unredact` con MAC
   SHA-256 y clave por env/archivo.
