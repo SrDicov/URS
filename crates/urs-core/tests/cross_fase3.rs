@@ -278,6 +278,35 @@ fn deepseek_encode_structure_valid_v4() {
             expected += 1;
         }
     }
+    // DSH valida que el primer frame zstd sea exactamente la linea header.
+    let bytes = std::fs::read(&file).unwrap();
+    let mut offsets = Vec::new();
+    let mut i = 0;
+    while let Some(pos) = bytes[i..]
+        .windows(4)
+        .position(|w| w == [0x28, 0xb5, 0x2f, 0xfd])
+    {
+        offsets.push(i + pos);
+        i += pos + 4;
+    }
+    assert!(
+        offsets.len() >= 2,
+        "header en frame zstd propio: {offsets:?}"
+    );
+    let frame0 = &bytes[offsets[0]..offsets[1]];
+    let mut child = std::process::Command::new("zstd")
+        .args(["-dc"])
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .expect("zstd frame0");
+    use std::io::Write;
+    child.stdin.take().unwrap().write_all(frame0).unwrap();
+    let out0 = child.wait_with_output().unwrap();
+    assert!(out0.status.success());
+    let t0 = String::from_utf8_lossy(&out0.stdout);
+    assert_eq!(t0.lines().count(), 1, "frame 0 = solo header");
+    assert!(t0.starts_with("{\""), "header json: {t0}");
     assert!(lines.last().unwrap().contains("session/end-seed"));
     let _ = std::fs::remove_dir_all(&out);
 }

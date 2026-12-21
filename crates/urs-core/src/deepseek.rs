@@ -141,16 +141,11 @@ fn zstd_decompress(path: &Path) -> Result<Vec<u8>, UrsError> {
     Ok(out)
 }
 
-fn zstd_compress_to(path: &Path, data: &[u8]) -> Result<(), UrsError> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| io_err(parent, e))?;
-    }
-    // ponytail: encode no parsea input externo; el timeout de reloj cubre decode (input no confiable).
+fn zstd_compress_chunk(data: &[u8]) -> Result<Vec<u8>, UrsError> {
     let mut child = Command::new(zstd_bin())
-        .args(["-q", "-f", "-o"])
-        .arg(path)
+        .args(["-q", "-c"])
         .stdin(Stdio::piped())
-        .stdout(Stdio::null())
+        .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .map_err(|e| io_err(Path::new("zstd"), e))?;
@@ -158,16 +153,41 @@ fn zstd_compress_to(path: &Path, data: &[u8]) -> Result<(), UrsError> {
         field: "zstd",
         msg: "stdin no capturado".into(),
     })?;
-    stdin.write_all(data).map_err(|e| io_err(path, e))?;
-    drop(stdin);
-    let status = child.wait().map_err(|e| io_err(path, e))?;
+    let mut stdout = child.stdout.take().ok_or(UrsError::Schema {
+        field: "zstd",
+        msg: "stdout no capturado".into(),
+    })?;
+    let owned = data.to_vec();
+    let writer = thread::spawn(move || {
+        let _ = stdin.write_all(&owned);
+    });
+    let mut out = Vec::new();
+    stdout
+        .read_to_end(&mut out)
+        .map_err(|e| io_err(Path::new("zstd"), e))?;
+    let _ = writer.join();
+    let status = child.wait().map_err(|e| io_err(Path::new("zstd"), e))?;
     if !status.success() {
         return Err(UrsError::Schema {
             field: "zstd",
-            msg: format!("zstd -o fallo con {}", status.code().unwrap_or(-1)),
+            msg: format!("zstd -c fallo con {}", status.code().unwrap_or(-1)),
         });
     }
-    Ok(())
+    Ok(out)
+}
+
+/// DSH exige que el primer frame zstd contenga exactamente la línea header
+/// (`session`); el resto del log va en frames posteriores.
+fn zstd_compress_frames_to(path: &Path, chunks: &[&[u8]]) -> Result<(), UrsError> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| io_err(parent, e))?;
+    }
+    // ponytail: encode no parsea input externo; el timeout de reloj cubre decode (input no confiable).
+    let mut out = Vec::new();
+    for chunk in chunks {
+        out.extend_from_slice(&zstd_compress_chunk(chunk)?);
+    }
+    std::fs::write(path, out).map_err(|e| io_err(path, e))
 }
 
 /// `--<projectKey(cwd)>--` estilo DSH: `/a/b` -> `--a-b--` (solo staging).
@@ -395,11 +415,9 @@ impl Adapter for DeepSeekAdapter {
         let mut events: Vec<serde_json::Value> = Vec::new();
         events.push(serde_json::json!({
             "type": "session", "version": 4, "id": session_id,
-            "createdAt": created, "cwd": cwd, "isSeeded": true, "delegationDepth": 0,
+            "createdAt": created, "cwd": cwd, "isSeeded": false, "delegationDepth": 0,
         }));
         let mut seq: i64 = 0;
-        let mut turn: i64 = 0;
-        let mut step: i64 = 0;
         let emit = |events: &mut Vec<serde_json::Value>,
                     seq: &mut i64,
                     ty: &str,
@@ -414,44 +432,69 @@ impl Adapter for DeepSeekAdapter {
             *seq += 1;
         };
 
-        // System inicial fijo y mínimo (protegido, debe ser el primer surface).
+        let first_is_system = graph
+            .nodes
+            .first()
+            .is_some_and(|n| n.kind == Kind::AssistantMessage && n.actor_role == "system");
+
+        let mut turn: i64 = 1;
+        let step: i64 = 1;
+
+        // v4: todo system/message exige turn/step positivos y ser el primer surface.
         emit(
             &mut events,
             &mut seq,
-            "system/message",
+            "turn/start",
             created,
-            serde_json::json!({
-                "turn": 0, "step": 0,
-                "message": {"role": "system", "content": [{"type": "text", "text": "You are a coding assistant."}]},
-            }),
-            true,
+            serde_json::json!({"turn": turn}),
+            false,
         );
+        emit(
+            &mut events,
+            &mut seq,
+            "step/start",
+            created,
+            serde_json::json!({"turn": turn, "step": step}),
+            false,
+        );
+        if !first_is_system {
+            emit(
+                &mut events,
+                &mut seq,
+                "system/message",
+                created,
+                serde_json::json!({
+                    "turn": turn, "step": step,
+                    "message": {
+                        "role": "system",
+                        "content": [{"type": "text", "text": "You are a coding assistant."}],
+                        "source": {"kind": "system-prompt"},
+                        "id": uuid::Uuid::now_v7().to_string(),
+                    },
+                }),
+                true,
+            );
+        }
 
-        let mut in_turn = false;
-        let mut in_step = false;
         for node in &graph.nodes {
             match node.kind {
                 Kind::UserMessage => {
-                    if in_step {
-                        emit(
-                            &mut events,
-                            &mut seq,
-                            "step/end",
-                            node.timestamp_unix_ms,
-                            serde_json::json!({"turn": turn, "step": step}),
-                            false,
-                        );
-                    }
-                    if in_turn {
-                        emit(
-                            &mut events,
-                            &mut seq,
-                            "turn/end",
-                            node.timestamp_unix_ms,
-                            serde_json::json!({"turn": turn}),
-                            false,
-                        );
-                    }
+                    emit(
+                        &mut events,
+                        &mut seq,
+                        "step/end",
+                        node.timestamp_unix_ms,
+                        serde_json::json!({"turn": turn, "step": step}),
+                        false,
+                    );
+                    emit(
+                        &mut events,
+                        &mut seq,
+                        "turn/end",
+                        node.timestamp_unix_ms,
+                        serde_json::json!({"turn": turn}),
+                        false,
+                    );
                     turn += 1;
                     emit(
                         &mut events,
@@ -461,8 +504,6 @@ impl Adapter for DeepSeekAdapter {
                         serde_json::json!({"turn": turn}),
                         false,
                     );
-                    in_turn = true;
-                    step = 1;
                     emit(
                         &mut events,
                         &mut seq,
@@ -471,7 +512,6 @@ impl Adapter for DeepSeekAdapter {
                         serde_json::json!({"turn": turn, "step": step}),
                         false,
                     );
-                    in_step = true;
                     emit(
                         &mut events,
                         &mut seq,
@@ -494,37 +534,26 @@ impl Adapter for DeepSeekAdapter {
                         node.timestamp_unix_ms,
                         serde_json::json!({
                             "turn": turn, "step": step,
-                            "message": {"role": "system", "content": blocks_to_dsh(&node.content, &mut losses, &node.node_id)},
+                            "message": {
+                                "role": "system",
+                                "content": blocks_to_dsh(&node.content, &mut losses, &node.node_id),
+                                "source": {"kind": "system-prompt"},
+                                "id": uuid::Uuid::now_v7().to_string(),
+                            },
                         }),
                         true,
                     );
                 }
                 Kind::AssistantMessage => {
-                    if !in_turn {
-                        turn += 1;
-                        emit(
-                            &mut events,
-                            &mut seq,
-                            "turn/start",
-                            node.timestamp_unix_ms,
-                            serde_json::json!({"turn": turn}),
-                            false,
-                        );
-                        in_turn = true;
-                    }
-                    if !in_step {
-                        step += 1;
-                        emit(
-                            &mut events,
-                            &mut seq,
-                            "step/start",
-                            node.timestamp_unix_ms,
-                            serde_json::json!({"turn": turn, "step": step}),
-                            false,
-                        );
-                        in_step = true;
-                    }
                     let blocks = blocks_to_dsh(&node.content, &mut losses, &node.node_id);
+                    let provider = node
+                        .actor_provider
+                        .clone()
+                        .unwrap_or_else(|| "deepseek".into());
+                    let model = node
+                        .actor_model
+                        .clone()
+                        .unwrap_or_else(|| "deepseek-flash".into());
                     emit(
                         &mut events,
                         &mut seq,
@@ -535,9 +564,10 @@ impl Adapter for DeepSeekAdapter {
                             "message": {
                                 "role": "assistant",
                                 "content": blocks,
-                                "provider": node.actor_provider.clone().unwrap_or_else(|| "deepseek".into()),
-                                "model": node.actor_model.clone().unwrap_or_else(|| "deepseek-flash".into()),
+                                "source": {"kind": "model", "provider": provider, "model": model},
+                                "id": uuid::Uuid::now_v7().to_string(),
                             },
+                            "stream": [],
                         }),
                         true,
                     );
@@ -561,14 +591,12 @@ impl Adapter for DeepSeekAdapter {
                     }
                 }
                 Kind::ToolResult => {
-                    if !in_turn || !in_step {
-                        losses.add(
-                            Some(node.node_id.clone()),
-                            "tool_result",
-                            "resultado sin turno/step abierto en destino, counted",
-                        );
-                        continue;
-                    }
+                    let call_id = node
+                        .content
+                        .first()
+                        .and_then(|c| c.call_id.clone())
+                        .unwrap_or_default();
+                    let is_err = node.content.iter().any(|c| c.is_error);
                     emit(
                         &mut events,
                         &mut seq,
@@ -577,9 +605,11 @@ impl Adapter for DeepSeekAdapter {
                         serde_json::json!({
                             "turn": turn, "step": step,
                             "message": {
+                                "id": uuid::Uuid::now_v7().to_string(),
                                 "role": "tool",
-                                "source": {"kind": "tool", "callId": node.content.first().and_then(|c| c.call_id.clone()).unwrap_or_default()},
-                                "toolCallId": node.content.first().and_then(|c| c.call_id.clone()).unwrap_or_default(),
+                                "source": {"kind": "tool", "callId": call_id},
+                                "toolCallId": call_id,
+                                "isError": is_err,
                                 "content": blocks_to_dsh(&node.content, &mut losses, &node.node_id),
                             },
                         }),
@@ -595,26 +625,22 @@ impl Adapter for DeepSeekAdapter {
                 }
             }
         }
-        if in_step {
-            emit(
-                &mut events,
-                &mut seq,
-                "step/end",
-                created,
-                serde_json::json!({"turn": turn, "step": step}),
-                false,
-            );
-        }
-        if in_turn {
-            emit(
-                &mut events,
-                &mut seq,
-                "turn/end",
-                created,
-                serde_json::json!({"turn": turn}),
-                false,
-            );
-        }
+        emit(
+            &mut events,
+            &mut seq,
+            "step/end",
+            created,
+            serde_json::json!({"turn": turn, "step": step}),
+            false,
+        );
+        emit(
+            &mut events,
+            &mut seq,
+            "turn/end",
+            created,
+            serde_json::json!({"turn": turn}),
+            false,
+        );
         emit(
             &mut events,
             &mut seq,
@@ -624,8 +650,10 @@ impl Adapter for DeepSeekAdapter {
             false,
         );
 
+        let header_frame = events.first().map(|e| format!("{e}\n")).unwrap_or_default();
         let body = events
             .iter()
+            .skip(1)
             .map(|e| e.to_string())
             .collect::<Vec<_>>()
             .join("\n")
@@ -633,7 +661,7 @@ impl Adapter for DeepSeekAdapter {
         let key = project_key(&cwd);
         let rel = format!("{key}/{session_id}/session.v4.jsonl.zstd");
         let dest = out.join(&rel);
-        zstd_compress_to(&dest, body.as_bytes())?;
+        zstd_compress_frames_to(&dest, &[header_frame.as_bytes(), body.as_bytes()])?;
         let ws_id = workspace_id_for(&cwd);
         let title = cwd
             .trim_end_matches('/')
