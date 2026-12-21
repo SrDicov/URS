@@ -58,3 +58,7 @@ URS_FUZZ_ITERS=10000 cargo test --release -p urs-core --test fuzz_external -- --
 ```
 
 Ver `docs/GATES.md` (RONDAS 1-4), `docs/STATUS.md`, `docs/FUTURE.md`.
+
+## Licencia
+
+GPL-3.0-only. Ver [LICENSE](LICENSE).
