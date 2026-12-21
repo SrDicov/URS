@@ -1,36 +1,45 @@
-# STATUS (2026-12-20, RONDA 3)
+# STATUS — MVP Fase 0/1 COMPLETO (2026-12-20, RONDA 10)
 
-## Hecho y verificado
+## Estado: gate Fase 1 VERDE (10/10 criterios)
 
-- `ENV.md`, `SPEC.md`, `README.md`, workspace `urs-core` + `urs-cli` compilan sin warnings.
-- `urs-core`: tipos canónicos, trait `Adapter`, IO JSONL con validación de `seq`/`parent_id`.
-- 3 adaptadores, un archivo cada uno: `pi.rs`, `claude_code.rs`, `opencode.rs` (v2 SQLite RO).
-- Tests (9 pass / 0 fail): `roundtrip_pi`, `roundtrip_claude_code`, `roundtrip_opencode`,
-  `cross_harness_loss_is_explicit`, `no_silent_loss`, `no_silent_loss_thinking_counted`,
-  `dry_run_no_mutation`, `encode_never_writes_source`, `validate_ok_and_gaps`.
+- `ENV.md`: inventario verificado (skills, MCPs, subagentes, bins, sistema).
+- `SPEC.md`: congelado — 5 `Kind`, `CanonicalNode`, `LossAccounting`, `trait Adapter`.
+- `cargo build --workspace`: 0 warnings.
+- `cargo test --workspace`: **17 pass / 0 fail**.
+- Tests de gate: `roundtrip_claude_code`, `roundtrip_pi`, `roundtrip_opencode`,
+  `cross_harness_loss_is_explicit`, `no_silent_loss`, `dry_run_no_mutation`.
 - CLI: `decode`, `encode --dry-run|--yes`, `inspect`, `--help` funcionales.
-- Corpus OpenCode: 3 sesiones reales v2 en `tests/corpus/opencode/*.db`.
+- Sin `unwrap()` en parseo de datos externos (`crates/urs-core/src`, `urs-cli/src`).
+- `git status` limpio; commit por hito.
 
-## Corpus (criterio 5) — CUMPLIDO
+## Corpus (3 reales/harness)
 
 | Harness | Reales | Origen |
 |---|---|---|
-| Pi 1.10.0 | **3 ✓** | 1 original + 2 generadas con `pi -p` (texto, tool-use) |
-| Claude Code 2.1.353 | **3 ✓** en `tests/corpus/claude_code/real/` (con `tool_use`/`tool_result`) | binario real `@anthropic-ai/claude-code@2.1.353` vía npm prefix temporal, contra stub Anthropic local 18099 (upstream real en 429 por cuota; ver GATES ronda 6). Compactación: solo fixture sintética |
+| Pi 1.10.0 | **3 ✓** | 1 original + 2 generadas con `pi -p` |
+| Claude Code 2.1.353 | **3 ✓** | binario real vía prefix temporal + stub local (upstream 429; ver GATES ronda 6); con `tool_use`/`tool_result` |
 | OpenCode v2 | **3 ✓** | exportadas RO de la DB viva |
 
-La fixture sintética `claude_code/synthetic-1.jsonl` se conserva para fijar
-`tool_use`/`tool_result`/`thinking`; ya no es el único corpus Claude.
+La fixture `claude_code/synthetic-1.jsonl` se conserva para fijar tipos.
 
-## Decisiones ya tomadas (no reabrir sin pedido)
+## Fuera de alcance (diferido)
 
-- OpenCode se implementó contra **v2** (`session_v2`/`session_message`/`session_part`),
-  que es el formato vivo verificado (`opencode v2.6.6`, 420 sesiones / 59 132 mensajes),
-  no contra v1 del prompt original. Sin corpus v1 en el host, adaptador v1 = teatro.
-- `content[]` vacío en mensajes assistant OpenCode v2: la verdad está en `session_part`;
-  el adaptador fusiona part `tool` → bloque `tool_call` (ver GATES ronda 2).
+Bóveda de Fidelidad Nativa, `provider_state.jsonl`, `parent_urs_sha256`,
+plugins WIT/JSON-RPC, servidor MCP, tokenización de secretos, y resto de
+harnesses (Kilo, ZCode, MiMo, Hermes, fx, Antigravity nativo, DSH install).
+Lista completa en `docs/FUTURE.md`.
+
+Nota: Antigravity y DeepSeek Harness ya tienen adaptadores de decode + encode
+en staging (Fase 3 parcial, ver GATES ronda 9); su *install* nativo sigue
+pendiente (Protobuf/`workspace.json`).
+
+## Decisiones tomadas (no reabrir sin pedido)
+
+- OpenCode implementado contra **v2** (`session_v2`/`session_message`/`session_part`),
+  el formato vivo verificado (420 sesiones), no contra v1 del prompt.
+- `content[]` vacío en assistant OpenCode v2: verdad en `session_part`; el
+  adaptador fusiona part `tool` → bloque `tool_call`.
 
 ## Próxima acción
 
-Gate Fase 1 verde. Siguiente (Fase 2, solo con orden): OpenCode v1 si aparece corpus,
-o regenerate Claude con cuota para ejercitar tool_use/compactación reales.
+Ninguna requerida para Fase 1. Fase 2+ solo con pedido explícito.
