@@ -197,6 +197,7 @@ impl Adapter for DeepSeekAdapter {
         let mut losses = LossAccounting::default();
         let mut last_node: Option<String> = None;
         let mut expected_seq: i64 = 0;
+        let mut header_cwd: Option<String> = None;
 
         for (idx, line) in text.lines().enumerate() {
             if line.trim().is_empty() {
@@ -208,6 +209,37 @@ impl Adapter for DeepSeekAdapter {
             })?;
             let ty = v.get("type").and_then(|t| t.as_str()).unwrap_or("");
             if ty == "session" {
+                header_cwd = v.get("cwd").and_then(|c| c.as_str()).map(str::to_string);
+                if v.get("id").and_then(|x| x.as_str()).is_some() {
+                    losses.add(
+                        None,
+                        "session.id",
+                        "id DSH se regenera al codificar, counted",
+                    );
+                }
+                losses.add(
+                    None,
+                    "session.createdAt",
+                    "createdAt DSH se reconstruye del primer nodo, counted",
+                );
+                if v.get("isSeeded").and_then(|x| x.as_bool()) != Some(false) {
+                    losses.add(
+                        None,
+                        "session.isSeeded",
+                        "isSeeded DSH no portable, counted",
+                    );
+                }
+                if v.get("delegationDepth")
+                    .and_then(|x| x.as_i64())
+                    .unwrap_or(0)
+                    != 0
+                {
+                    losses.add(
+                        None,
+                        "session.delegationDepth",
+                        "delegationDepth DSH no portable, counted",
+                    );
+                }
                 continue;
             }
             // seq contiguo desde 0 (contrato v4); violación = error tipado, no panic.
@@ -335,6 +367,9 @@ impl Adapter for DeepSeekAdapter {
                     losses.add(None, ty, "evento v4 no portable (control/runtime), counted");
                 }
             }
+        }
+        if let (Some(first), Some(cwd)) = (graph.nodes.first_mut(), header_cwd) {
+            first.extensions["cwd"] = serde_json::Value::String(cwd);
         }
         graph.validate()?;
         Ok((graph, losses))
@@ -599,30 +634,102 @@ impl Adapter for DeepSeekAdapter {
         let rel = format!("{key}/{session_id}/session.v4.jsonl.zstd");
         let dest = out.join(&rel);
         zstd_compress_to(&dest, body.as_bytes())?;
+        let ws_id = workspace_id_for(&cwd);
+        let title = cwd
+            .trim_end_matches('/')
+            .rsplit('/')
+            .next()
+            .filter(|t| !t.is_empty())
+            .unwrap_or("workspace");
+        let created_iso = iso8601_ms(created);
         let ws = serde_json::json!({
-            "version": 1,
-            "workspaces": {
-                key: {
-                    "cwd": cwd,
-                    "sessions": [{
-                        "id": session_id,
-                        "file": rel,
-                        "createdAt": created,
-                        "schemaVersion": 4,
-                    }],
+            "unit": {"name": "workspace", "version": 2},
+            "global": {
+                "initialized": true,
+                "workspaceIds": [&ws_id],
+                "archivedSessionIds": [],
+                "pinnedSessionIds": [],
+                "defaultWorkspaceId": ws_id,
+            },
+            "tables": {
+                "workspaces": {
+                    ws_id: {
+                        "path": cwd,
+                        "title": title,
+                        "sessionIds": [session_id],
+                        "createdAt": created_iso,
+                        "updatedAt": created_iso,
+                    },
                 },
             },
         });
-        let ws_path = out.join("workspace.json");
-        let ws_tmp = out.join("workspace.json.tmp");
-        let ws_body = serde_json::to_string_pretty(&ws).map_err(|e| UrsError::Schema {
-            field: "workspace.json",
-            msg: e.to_string(),
-        })?;
-        std::fs::write(&ws_tmp, ws_body).map_err(|e| io_err(&ws_tmp, e))?;
-        std::fs::rename(&ws_tmp, &ws_path).map_err(|e| io_err(&ws_path, e))?;
+        write_workspace_atomic(&out.join("workspace.json"), &ws)?;
         Ok(losses)
     }
+}
+
+/// UUID estable (formato v4) derivado de `sha256("urs-workspace-v1:" || cwd)`.
+fn workspace_id_for(cwd: &str) -> String {
+    let mut buf = b"urs-workspace-v1:".to_vec();
+    buf.extend_from_slice(cwd.as_bytes());
+    let h = crate::secrets::sha256(&buf);
+    let mut b = [0u8; 16];
+    b.copy_from_slice(&h[..16]);
+    b[6] = (b[6] & 0x0f) | 0x40;
+    b[8] = (b[8] & 0x3f) | 0x80;
+    format!(
+        "{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+        b[0],
+        b[1],
+        b[2],
+        b[3],
+        b[4],
+        b[5],
+        b[6],
+        b[7],
+        b[8],
+        b[9],
+        b[10],
+        b[11],
+        b[12],
+        b[13],
+        b[14],
+        b[15]
+    )
+}
+
+/// Ms Unix -> ISO-8601 UTC (`2026-12-01T01:16:31.589Z`), sin dependencias.
+fn iso8601_ms(ms: i64) -> String {
+    let secs = ms.div_euclid(1000);
+    let millis = ms.rem_euclid(1000);
+    let days = secs.div_euclid(86_400);
+    let rem = secs.rem_euclid(86_400);
+    let (h, m, s) = (rem / 3600, (rem % 3600) / 60, rem % 60);
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let mo = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = if mo <= 2 { y + 1 } else { y };
+    format!("{y:04}-{mo:02}-{d:02}T{h:02}:{m:02}:{s:02}.{millis:03}Z")
+}
+
+fn write_workspace_atomic(path: &Path, ws: &serde_json::Value) -> Result<(), UrsError> {
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| io_err(parent, e))?;
+    }
+    let tmp = path.with_extension("json.tmp");
+    let body = serde_json::to_string_pretty(ws).map_err(|e| UrsError::Schema {
+        field: "workspace.json",
+        msg: e.to_string(),
+    })?;
+    std::fs::write(&tmp, body).map_err(|e| io_err(&tmp, e))?;
+    std::fs::rename(&tmp, path).map_err(|e| io_err(path, e))?;
+    Ok(())
 }
 
 fn arg_str(v: Option<&serde_json::Value>) -> String {
@@ -773,7 +880,9 @@ pub fn validate_v4_file(path: &Path) -> Result<(), UrsError> {
 }
 
 /// Instala en `dsh_home` (p. ej. `~/.dsh`) la sesión generada en `staging_out`.
-/// Exige `yes=true`; sin él no toca disco. Escritura atómica de `workspace.json`.
+/// Exige `yes=true`; sin él no toca disco. Layout real DSH:
+/// `sessions/<project_key>/<session_id>/session.v4.jsonl.zstd` y
+/// `storages/workspace.json` (unidad `workspace` v2) escritos atómicamente.
 pub fn install_session(staging_out: &Path, dsh_home: &Path, yes: bool) -> Result<(), UrsError> {
     if !yes {
         return Err(UrsError::Validation {
@@ -786,60 +895,139 @@ pub fn install_session(staging_out: &Path, dsh_home: &Path, yes: bool) -> Result
         line: 1,
         msg: e.to_string(),
     })?;
-    let mut entries: Vec<String> = Vec::new();
-    if let Some(map) = ws.get("workspaces").and_then(|w| w.as_object()) {
-        for (_k, w) in map {
-            if let Some(sessions) = w.get("sessions").and_then(|s| s.as_array()) {
-                for s in sessions {
-                    if let Some(rel) = s.get("file").and_then(|f| f.as_str()) {
-                        entries.push(rel.to_string());
-                    }
+    let src_workspaces = ws
+        .pointer("/tables/workspaces")
+        .and_then(|w| w.as_object())
+        .ok_or_else(|| UrsError::Schema {
+            field: "workspace.json",
+            msg: "falta tables.workspaces".into(),
+        })?;
+    let dst_ws = dsh_home.join("storages").join("workspace.json");
+    let mut merged = if dst_ws.exists() {
+        std::fs::read_to_string(&dst_ws)
+            .ok()
+            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+            .filter(|v| v.pointer("/tables/workspaces").is_some())
+            .unwrap_or_else(empty_workspace_unit)
+    } else {
+        empty_workspace_unit()
+    };
+    let mut copied = 0usize;
+    for (ws_id, wsrc) in src_workspaces {
+        let path = wsrc
+            .get("path")
+            .and_then(|p| p.as_str())
+            .ok_or_else(|| UrsError::Schema {
+                field: "workspace.json",
+                msg: format!("workspace {ws_id} sin path"),
+            })?;
+        let sids = wsrc
+            .get("sessionIds")
+            .and_then(|s| s.as_array())
+            .cloned()
+            .unwrap_or_default();
+        let key = project_key(path);
+        for sid_v in &sids {
+            let Some(sid) = sid_v.as_str() else {
+                continue;
+            };
+            let rel = format!("{key}/{sid}/session.v4.jsonl.zstd");
+            let src = staging_out.join(&rel);
+            validate_v4_file(&src)?;
+            let dst = dsh_home.join("sessions").join(&rel);
+            if let Some(parent) = dst.parent() {
+                std::fs::create_dir_all(parent).map_err(|e| io_err(parent, e))?;
+            }
+            let bytes = std::fs::read(&src).map_err(|e| io_err(&src, e))?;
+            std::fs::write(&dst, bytes).map_err(|e| io_err(&dst, e))?;
+            copied += 1;
+        }
+        let dst_entry = merged
+            .pointer_mut("/tables/workspaces")
+            .and_then(|w| w.as_object_mut())
+            .ok_or_else(|| UrsError::Schema {
+                field: "workspace.json",
+                msg: "tables.workspaces no es objeto".into(),
+            })?;
+        let existing = dst_entry
+            .iter()
+            .find(|(_id, v)| v.get("path").and_then(|p| p.as_str()) == Some(path))
+            .map(|(id, _)| id.clone());
+        if let Some(id) = existing {
+            let entry = dst_entry.get_mut(&id).ok_or_else(|| UrsError::Schema {
+                field: "workspace.json",
+                msg: "entrada workspace desaparecio".into(),
+            })?;
+            let mut ids = entry
+                .get("sessionIds")
+                .and_then(|s| s.as_array())
+                .cloned()
+                .unwrap_or_default();
+            for sid in &sids {
+                if !ids.contains(sid) {
+                    ids.push(sid.clone());
                 }
+            }
+            entry["sessionIds"] = serde_json::Value::Array(ids);
+            if let Some(u) = wsrc.get("updatedAt") {
+                entry["updatedAt"] = u.clone();
+            }
+            if let Some(g) = merged
+                .pointer_mut("/global/workspaceIds")
+                .and_then(|w| w.as_array_mut())
+                && !g.contains(&serde_json::Value::String(id.clone()))
+            {
+                g.push(serde_json::Value::String(id));
+            }
+        } else {
+            dst_entry.insert(ws_id.clone(), wsrc.clone());
+            if let Some(g) = merged
+                .pointer_mut("/global/workspaceIds")
+                .and_then(|w| w.as_array_mut())
+                && !g.contains(&serde_json::Value::String(ws_id.clone()))
+            {
+                g.push(serde_json::Value::String(ws_id.clone()));
+            }
+            if merged
+                .pointer("/global/defaultWorkspaceId")
+                .is_none_or(|d| d.is_null())
+                && let Some(g) = merged.pointer_mut("/global")
+                && let Some(obj) = g.as_object_mut()
+            {
+                obj.insert(
+                    "defaultWorkspaceId".into(),
+                    serde_json::Value::String(ws_id.clone()),
+                );
             }
         }
     }
-    if entries.is_empty() {
+    if copied == 0 {
         return Err(UrsError::Schema {
             field: "workspace.json",
             msg: "sin sesiones a instalar".into(),
         });
     }
-    for rel in &entries {
-        let src = staging_out.join(rel);
-        let dst = dsh_home.join(rel);
-        validate_v4_file(&src)?;
-        if let Some(parent) = dst.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| io_err(parent, e))?;
-        }
-        let bytes = std::fs::read(&src).map_err(|e| io_err(&src, e))?;
-        std::fs::write(&dst, bytes).map_err(|e| io_err(&dst, e))?;
+    if let Some(g) = merged
+        .pointer_mut("/global")
+        .and_then(|g| g.as_object_mut())
+    {
+        g.insert("initialized".into(), serde_json::Value::Bool(true));
     }
-    std::fs::create_dir_all(dsh_home).map_err(|e| io_err(dsh_home, e))?;
-    let dst_ws = dsh_home.join("workspace.json");
-    let tmp_ws = dsh_home.join("workspace.json.tmp");
-    let mut merged = if dst_ws.exists() {
-        std::fs::read_to_string(&dst_ws)
-            .ok()
-            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-            .unwrap_or_else(|| serde_json::json!({"version":1,"workspaces":{}}))
-    } else {
-        serde_json::json!({"version":1,"workspaces":{}})
-    };
-    if let (Some(m_dst), Some(m_src)) = (
-        merged.get_mut("workspaces").and_then(|w| w.as_object_mut()),
-        ws.get("workspaces").and_then(|w| w.as_object()),
-    ) {
-        for (k, v) in m_src {
-            m_dst.insert(k.clone(), v.clone());
-        }
-    }
-    let body = serde_json::to_string_pretty(&merged).map_err(|e| UrsError::Schema {
-        field: "workspace.json",
-        msg: e.to_string(),
-    })?;
-    std::fs::write(&tmp_ws, body).map_err(|e| io_err(&tmp_ws, e))?;
-    std::fs::rename(&tmp_ws, &dst_ws).map_err(|e| io_err(&dst_ws, e))?;
+    write_workspace_atomic(&dst_ws, &merged)?;
     Ok(())
+}
+
+fn empty_workspace_unit() -> serde_json::Value {
+    serde_json::json!({
+        "unit": {"name": "workspace", "version": 2},
+        "global": {
+            "initialized": true,
+            "workspaceIds": [],
+            "archivedSessionIds": [],
+            "pinnedSessionIds": [],
+        },
+        "tables": {"workspaces": {}},
+    })
 }
 
 fn arguments_string(c: &ContentBlock) -> String {

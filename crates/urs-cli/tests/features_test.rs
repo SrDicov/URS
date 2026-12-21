@@ -169,9 +169,20 @@ fn deepseek_install_cli_requires_yes() {
         String::from_utf8_lossy(&yes.stderr)
     );
     assert!(
-        home.join("workspace.json").exists(),
+        home.join("storages").join("workspace.json").exists(),
         "workspace.json instalado"
     );
+    let key = std::fs::read_dir(home.join("sessions"))
+        .expect("sessions dir")
+        .filter_map(|e| e.ok())
+        .next()
+        .expect("project key");
+    let sess = std::fs::read_dir(key.path())
+        .expect("key dir")
+        .filter_map(|e| e.ok())
+        .next()
+        .expect("session dir");
+    assert!(sess.path().join("session.v4.jsonl.zstd").exists());
     let _ = std::fs::remove_dir_all(&dir);
 }
 

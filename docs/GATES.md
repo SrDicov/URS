@@ -429,3 +429,25 @@ $ grep -rn "\.unwrap()\|\.expect(" crates/*/src | wc -l -> 0
 $ cargo audit -> exit 0
 $ cargo deny check -> advisories ok, bans ok, licenses ok, sources ok
 ```
+
+### Corrección ronda 4 — layout real DSH verificado contra `~/.dsh`
+
+`~/.dsh/storages/workspace.json` real: `unit{name:"workspace",version:2}`,
+`global{initialized,workspaceIds,archivedSessionIds,pinnedSessionIds,defaultWorkspaceId}`,
+`tables.workspaces.<uuid>{path,title,sessionIds,createdAt,updatedAt}` (ISO-8601);
+sesiones en `~/.dsh/sessions/<project_key>/<sessionId>/session.v4.jsonl.zstd`.
+El staging de `encode` y `install_session` ahora replican ese formato exacto
+(instalación en `<dsh_home>/sessions/...` + `<dsh_home>/storages/workspace.json`
+atómico, merge idempotente por `path`). `decode` conserva `cwd` del header en
+`extensions.cwd` (antes se perdía) y contabiliza `session.id`, `session.createdAt`,
+`session.isSeeded`, `session.delegationDepth` en `loss_accounting`.
+
+```text
+$ ./target/debug/urs-cli decode deepseek tests/corpus/deepseek/session-4410ca29/session.v4.jsonl.zstd --out /tmp/dshtest/b
+nodes=7 losses=13
+$ ./target/debug/urs-cli encode deepseek /tmp/dshtest/b --out /tmp/dshtest/s --yes
+.../--mnt-disk-c-Proyectos-deepseek-harness--/session-.../session.v4.jsonl.zstd
+workspace.json: path=/mnt/disk/Proyectos/deepseek-harness title=deepseek-harness
+$ cargo test --workspace -> 36 passed; 0 failed
+$ cargo clippy --workspace --all-targets -- -D warnings -> limpio
+```

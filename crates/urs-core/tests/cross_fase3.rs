@@ -353,12 +353,22 @@ fn dsh_schema_v4_and_install() {
     let ws_text =
         std::fs::read_to_string(out.join("workspace.json")).expect("workspace.json staging");
     let ws: serde_json::Value = serde_json::from_str(&ws_text).expect("workspace json");
-    let ws_map = ws["workspaces"].as_object().expect("workspaces obj");
-    let rel = ws_map.values().next().expect("workspace entry")["sessions"][0]["file"]
+    assert_eq!(ws["unit"]["name"], "workspace");
+    assert_eq!(ws["unit"]["version"], 2);
+    let ws_map = ws["tables"]["workspaces"]
+        .as_object()
+        .expect("workspaces obj");
+    let (ws_id, entry) = ws_map.iter().next().expect("workspace entry");
+    let sid = entry["sessionIds"][0]
         .as_str()
-        .expect("file rel")
+        .expect("sessionId")
         .to_string();
-    let file = out.join(&rel);
+    assert_eq!(
+        entry["createdAt"].as_str().map(|s| s.ends_with('Z')),
+        Some(true)
+    );
+    let key_dir = first_dir(&out);
+    let file = key_dir.join(&sid).join("session.v4.jsonl.zstd");
     urs_core::deepseek::validate_v4_file(&file).expect("schema v4 valido en staging");
 
     // Negativos del validador sobre un v4 minimo.
@@ -402,21 +412,49 @@ fn dsh_schema_v4_and_install() {
         "install sin --yes debe rechazar"
     );
     assert!(
-        !home.join("workspace.json").exists(),
+        !home.join("storages").join("workspace.json").exists(),
         "sin --yes no escribe"
     );
     urs_core::deepseek::install_session(&out, &home, true).expect("install con --yes");
-    let installed = home.join(&rel);
+    let installed = home
+        .join("sessions")
+        .join(first_dir(&out).file_name().expect("key name"))
+        .join(&sid)
+        .join("session.v4.jsonl.zstd");
     urs_core::deepseek::validate_v4_file(&installed).expect("instalada valida v4");
-    assert!(
-        home.join("workspace.json").exists(),
-        "workspace.json instalado"
+    let installed_ws: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(home.join("storages").join("workspace.json"))
+            .expect("workspace.json instalado"),
+    )
+    .expect("json instalado");
+    assert_eq!(installed_ws["unit"]["version"], 2);
+    assert_eq!(installed_ws["global"]["workspaceIds"][0], ws_id.as_str());
+    assert_eq!(
+        installed_ws["tables"]["workspaces"][ws_id.as_str()]["sessionIds"][0],
+        sid.as_str()
     );
     let (g2, _) = d.decode(&installed).expect("re-decode instalada");
     assert_eq!(
         g2.nodes.len(),
         g1.nodes.len() + 1,
         "system fijo + nodos reales"
+    );
+    // Re-install idempotente: no duplica sessionIds ni workspaces.
+    urs_core::deepseek::install_session(&out, &home, true).expect("re-install");
+    let again: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(home.join("storages").join("workspace.json"))
+            .expect("workspace.json reinstalado"),
+    )
+    .expect("json reinstalado");
+    assert_eq!(
+        again["global"]["workspaceIds"].as_array().map(|a| a.len()),
+        Some(1)
+    );
+    assert_eq!(
+        again["tables"]["workspaces"][ws_id.as_str()]["sessionIds"]
+            .as_array()
+            .map(|a| a.len()),
+        Some(1)
     );
     let _ = std::fs::remove_dir_all(&out);
     let _ = std::fs::remove_dir_all(&home);
