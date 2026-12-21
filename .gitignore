@@ -1,3 +1,5 @@
 target/
 .urs-out/
 *.pyc
+fuzz/corpus/
+fuzz/artifacts/

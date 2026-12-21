@@ -1,0 +1,93 @@
+=== audit_baseline.txt (RONDA 1) ===
+lun 21 dic 2026 00:20:25 UTC
+
+--- cargo test --workspace (tail 40) ---
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+     Running tests/cross_fase3.rs (target/debug/build/urs-core/202682a0c13fdffa/out/cross_fase3-202682a0c13fdffa)
+
+running 5 tests
+test deepseek_encode_structure_valid_v4 ... ok
+test roundtrip_deepseek ... ok
+test roundtrip_antigravity ... ok
+test antigravity_and_deepseek_encode_never_mutate_source ... ok
+test cross_antigravity_opencode_deepseek ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+
+     Running tests/roundtrip_all.rs (target/debug/build/urs-core/4cb0903e0e0f065c/out/roundtrip_all-4cb0903e0e0f065c)
+
+running 5 tests
+test roundtrip_claude_code ... ok
+test dry_run_no_mutation ... ok
+test cross_harness_loss_is_explicit ... ok
+test no_silent_loss ... ok
+test roundtrip_opencode ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+
+     Running tests/roundtrip_pi.rs (target/debug/build/urs-core/8a1477743d203a53/out/roundtrip_pi-8a1477743d203a53)
+
+running 3 tests
+test no_silent_loss_thinking_counted ... ok
+test encode_never_writes_source ... ok
+test roundtrip_pi ... ok
+
+test result: ok. 3 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+
+   Doc-tests urs_core
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+--- cargo clippy --all-targets -D warnings ---
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.20s
+
+--- cargo audit ---
+    Fetching advisory database from `https://github.com/RustSec/advisory-db.git`
+      Loaded 1667 security advisories (from /home/user/.cargo/advisory-db)
+    Updating crates.io index
+    Scanning Cargo.lock for vulnerabilities (49 crate dependencies)
+Crate:     libsqlite3-sys
+Version:   0.30.1
+Title:     `libsqlite3-sys` via C SQLite CVE-2026-119375
+Date:      2026-10-30
+ID:        RUSTSEC-2026-0459
+URL:       https://rustsec.org/advisories/RUSTSEC-2026-0459
+Severity:  6.8 (medium)
+Solution:  Upgrade to >=0.39.0 (patched)
+
+error: 1 vulnerability found!
+
+--- cargo deny check ---
+   ├ SQLite versions before 3.54.0 can return uninitialized page-cache memory when a process opens a database file together with a sibling write-ahead-log (`-wal`) file whose page size differs from the database's. A crafted pair of files can make ordinary queries return stale bytes from the process's memory. The attack vector is local and needs the victim to open the files.
+     
+     As `libsqlite3-sys` bundles SQLite when it is built from its bundled source (the `bundled` feature, which `rusqlite`'s `bundled` feature enables), it is susceptible to the vulnerability. The releases `0.6.0` to `0.38.2` bundle SQLite `3.13.0` to `3.53.2` and are affected; the earlier releases contain no SQLite source. `libsqlite3-sys` was updated to bundle the patched version of SQLite in `0.39.0` (SQLite `3.54.0`) and `0.39.1` (SQLite `3.54.1`), released with [`rusqlite` 0.41](https://github.com/rusqlite/rusqlite/releases/tag/v0.41.0). `libsqlite3-sys` `0.39` declares Rust 1.88 and `rusqlite` `0.41` declares Rust 1.89.
+     
+     Only a process that opens a database file, with its `-wal`, that a less trusted party could have written is exposed. A build that links a system SQLite instead of the bundled source is not affected by the copy in this crate; its exposure is that of the system library's version. The `bundled-sqlcipher` feature builds SQLCipher instead of SQLite; in `0.39.0` and `0.39.1` it depends on `sqlcipher-src =419.0.6`, which bundles SQLite `3.53.4` and is affected.
+   ├ Announcement: https://nvd.nist.gov/vuln/detail/CVE-2026-119375
+   ├ 1 dependent has version requirements that preclude updating:
+   ├ rusqlite = 0.32.1
+   ├   - libsqlite3-sys = '^0.30.1'
+   ├ libsqlite3-sys v0.30.1
+     └── rusqlite v0.32.1
+         └── urs-core v0.1.0
+             └── urs-cli v0.1.0
+
+advisories FAILED, bans ok, licenses FAILED, sources ok
+
+--- corpus: files / bytes / ext ---
+13
+4279425
+      3 db
+      1 json
+      8 jsonl
+      1 zstd
+
+--- unwrap/expect en src ---
+2
+crates/urs-core/src/deepseek.rs:59:        .expect("stdout piped")
+crates/urs-core/src/deepseek.rs:87:        .expect("stdin piped")
