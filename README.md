@@ -26,3 +26,35 @@ cargo test --workspace
 - `SPEC.md` — esquema canónico congelado + mapeo Pi.
 - `ENV.md` — inventario verificado del host.
 - `docs/GATES.md` — gates con evidencia. `docs/FUTURE.md` — diferido. `docs/STATUS.md` — estado y bloqueos.
+
+## Ronda 4 — quickstart ampliado
+
+Adaptadores: `pi`, `claude-code`, `opencode`, `kilo`, `fx`, `antigravity`, `deepseek`.
+
+```bash
+# decode (con redacción opcional de secretos; clave en URS_SECRET_KEY o --key-file)
+URS_SECRET_KEY=clave cargo run -p urs-cli -- decode pi <session.jsonl> --out .urs-out/demo --redact-secrets
+cargo run -p urs-cli -- unredact .urs-out/demo --out .urs-out/demo-back
+cargo run -p urs-cli -- inspect .urs-out/demo
+
+# encode a staging (nunca toca el harness real)
+cargo run -p urs-cli -- encode pi .urs-out/demo --out .urs-out/pi-out --dry-run
+
+# DSH: staging con workspace.json + install explícito con --yes
+cargo run -p urs-cli -- encode deepseek .urs-out/demo --out .urs-out/dsh-stage --yes
+cargo run -p urs-cli -- install deepseek .urs-out/dsh-stage --out /tmp/dsh-home --yes
+
+# MCP server read-only por stdio
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}' \
+  '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | cargo run -p urs-cli -- mcp serve
+
+# plugin externo JSON-RPC/stdio (manifest: {"harness_id":"x","command":["python3","plugin.py"]})
+cargo run -p urs-cli -- plugin id plugin.json
+cargo run -p urs-cli -- plugin decode plugin.json <source> --out .urs-out/plugin
+cargo run -p urs-cli -- plugin encode plugin.json .urs-out/plugin --out .urs-out/plugin-out --dry-run
+
+# fuzz determinista (10k por adaptador)
+URS_FUZZ_ITERS=10000 cargo test -p urs-core --test fuzz_external -- --nocapture
+```
+
+Ver `docs/GATES.md` (RONDAS 1-4), `docs/STATUS.md`, `docs/FUTURE.md`.
