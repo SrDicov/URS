@@ -1,73 +1,75 @@
-# STATUS — MVP Fase 0/1 COMPLETO (2026-12-20, RONDA 10)
+# STATUS — URS (2026-12-21)
 
-## Estado: gate Fase 1 VERDE (10/10 criterios)
+## Estado: 12 adaptadores con corpus real y roundtrip verde
 
-- `ENV.md`: inventario verificado (skills, MCPs, subagentes, bins, sistema).
-- `SPEC.md`: congelado — 5 `Kind`, `CanonicalNode`, `LossAccounting`, `trait Adapter`.
-- `cargo build --workspace`: 0 warnings.
-- `cargo test --workspace`: **27 pass / 0 fail** (25 audit + `roundtrip_kilo` + `roundtrip_fx`).
-- zstd con timeout de reloj real (kill al expirar) y tope 512 MiB, ambos con test aislado.
-- Auditoría adversarial (`AUDIT.md`): fuzz 50k iter (10k/adaptador) 0 panic;
-  cargo-fuzz ASan 10k runs 0 crash; CVE SQLite cerrado; panic UTF-8 en `parse_iso_ms` corregido;
-  unwrap/expect en `src` = 0. Evidencia en `audit_baseline.txt` y `docs/GATES.md`.
-- Tests de gate: `roundtrip_claude_code`, `roundtrip_pi`, `roundtrip_opencode`,
-  `cross_harness_loss_is_explicit`, `no_silent_loss`, `dry_run_no_mutation`.
-- CLI: `decode`, `encode --dry-run|--yes`, `inspect`, `--help` funcionales.
-- Sin `unwrap()` en parseo de datos externos (`crates/urs-core/src`, `urs-cli/src`).
-- `git status` limpio; commit por hito.
+- `cargo test --workspace`: **50 pass / 0 fail**.
+- `cargo clippy --workspace --all-targets -- -D warnings`: limpio.
+- `grep -rn "\.unwrap()\|\.expect(" crates/*/src | wc -l`: **0**.
+- `cargo audit`: exit 0. `cargo deny check`: advisories/bans/licenses/sources ok.
+- Fuzz determinista: **12 adaptadores x 10.000 iteraciones, 0 panic**
+  (`URS_FUZZ_ITERS=10000 cargo test --release -p urs-core --test fuzz_external -- --test-threads=1`;
+  evidencia en `/tmp/urs-fuzz-12.log`, 121.82 s).
+- Hub-and-spoke: `urs-core` no importa adaptadores; un archivo por harness;
+  `assert_semantic_eq` en cada roundtrip; pérdidas siempre en `LossAccounting`.
+- SQLite RO (`mode=ro`, `busy_timeout`, PRAGMA defensivo); encode solo staging;
+  `install` exige `--yes`; nunca se mutan sesiones reales de `~/*`.
 
-## Corpus (3 reales/harness)
+## Adaptadores y corpus reales
 
-| Harness | Reales | Origen |
-|---|---|---|
-| Pi 1.10.0 | **3 ✓** | 1 original + 2 generadas con `pi -p` |
-| Claude Code 2.1.353 | **3 ✓** | binario real vía prefix temporal + stub local (upstream 429; ver GATES ronda 6); con `tool_use`/`tool_result` |
-| OpenCode v2 | **3 ✓** | exportadas RO de la DB viva |
-| Kilo | **1 ✓** | sesión real extraída RO de `~/.local/share/kilo/kilo.db` |
-| fx | **1 ✓** | sesión real de `~/.fx/sessions/v2/<id>/log.jsonl` |
+| Harness | Adaptador | Corpus real | Roundtrip | Fuzz 10k |
+|---|---|---|---|---|
+| Pi 1.10.0 | `pi.rs` | `tests/corpus/pi/` | ✓ | ✓ |
+| Claude Code 2.1.353 | `claude_code.rs` | `tests/corpus/claude_code/` + 3 reales | ✓ | ✓ |
+| OpenCode v2 | `opencode.rs` | `tests/corpus/opencode/` | ✓ | ✓ |
+| Kilo | `kilo.rs` | `tests/corpus/kilo/kilo.db` | ✓ | ✓ |
+| fx | `fx.rs` | `tests/corpus/fx/log.jsonl` | ✓ | ✓ |
+| Antigravity | `antigravity.rs` | `tests/corpus/antigravity/` (117 nodos) | ✓ | ✓ |
+| DeepSeek Harness v4 | `deepseek.rs` | `tests/corpus/deepseek/session-4410ca29/` y `session-b386eae6/` | ✓ + resume nativo | ✓ |
+| MiMo Code 0.1.18 | `mimo.rs` (`sqlite_family`) | `tests/corpus/mimo/mimo.db` | ✓ | ✓ |
+| ZCode 0.18.4 | `zcode.rs` (`sqlite_family`) | `tests/corpus/zcode/zcode.db` | ✓ | ✓ |
+| Hermes Agent | `hermes.rs` | `tests/corpus/hermes/state.db` (tool `read_file`) | ✓ | ✓ |
+| Codex 0.179.0 | `codex.rs` | `tests/corpus/codex/rollout.jsonl` (reasoning + tool `shell`) | ✓ | ✓ |
+| Qwen Code 0.30.9 | `qwen.rs` | `tests/corpus/qwen/chat.jsonl` (thought + functionCall/Response) | ✓ | ✓ |
 
-**UNVERIFIED (sin corpus real en el host)**: ZCode, MiMo, Hermes. No se
-implementan hasta tener al menos 1 sesión real; no se marcan verdes.
+MiMo, ZCode, Hermes, Codex y Qwen se generaron en sandboxes con HOME aislado
+(`/tmp/urs-*`), usando binarios reales de npm/dev y una key de proveedor solo en
+configuración temporal (nunca copiada al repo). No hay fixtures inventadas.
 
-## Ronda 4 (2026-12-20) — cierre P1/P2/P3/P6 + plugin host
+## Verificación nativa DSH (DeepSeek Harness)
 
-- **P1 verde**: fuzz determinista 7 adaptadores x 10.000 iteraciones, 0 panic;
-  cargo-fuzz 10k runs sin crashes.
-- **P2 verde (schema+staging)**: `deepseek::validate_v4` + `workspace.json` en
-  staging + `install_session` atómico con `--yes`; test de schema y re-decode.
-- **P3 verde**: `urs mcp serve` JSON-RPC stdio sin red; tools `list`, `inspect`,
-  `decode`, `encode-staging`.
-- **P4 Antigravity install nativo**: UNVERIFIED (oráculo `agy` en HOME aislado
-  verificado; bloqueo real: `steps.step_payload` Protobuf opaco sin `.proto` y
-  sin comando de import; ver GATES RONDA 4).
-- **P5**: ZCode/MiMo/Hermes siguen UNVERIFIED (sin corpus).
-- **P6 verde**: tokenización reversible `--redact-secrets`/`--unredact` con MAC
-  SHA-256 y clave por env/archivo.
-- **P7 (host plugins) verde**: `PluginAdapter` JSON-RPC/stdio externo; WIT/WASM
-  diferido en FUTURE.md.
-- Tests totales: **39 pass / 0 fail**; clippy limpio; unwrap/expect src = 0;
-  cargo audit exit 0; cargo deny todo ok.
+Resume nativo real contra `dsh --profile headless --session-id <sid>` en HOME
+aislado `/tmp/urs-dshtest*`:
 
-La fixture `claude_code/synthetic-1.jsonl` se conserva para fijar tipos.
+```text
+$ urs-cli decode deepseek tests/corpus/deepseek/session-4410ca29/session.v4.jsonl.zstd --out bundle
+$ urs-cli encode deepseek bundle --out stage --yes
+$ urs-cli install deepseek stage --out /tmp/urs-dshtest/home/user --yes
+$ DSH_HOME=/tmp/urs-dshtest/home/user ... dsh --profile headless --session-id <sid> "Responde exactamente: reanudado"
+reanudado
+exit=0
+```
 
-## Fuera de alcance (diferido)
+También se verificó una sesión real con tool calls
+(`session-b386eae6`: `read` + `tool/call`/`tool/result`), reanudada con
+`reanudado-tool` y `exit=0`. El fix incluye `isSeeded:false`, `stream:[]` en
+`assistant/message`, turn/step v4 y frame zstd 0 con solo la línea header.
 
-Bóveda de Fidelidad Nativa, `provider_state.jsonl`, `parent_urs_sha256`,
-plugins WIT/JSON-RPC, servidor MCP, tokenización de secretos, y resto de
-harnesses (ZCode, MiMo, Hermes, Antigravity nativo, DSH install).
-Lista completa en `docs/FUTURE.md`.
+## UNVERIFIED
 
-Nota: Antigravity y DeepSeek Harness ya tienen adaptadores de decode + encode
-en staging (Fase 3 parcial, ver GATES ronda 9); su *install* nativo sigue
-pendiente (Protobuf/`workspace.json`).
+- **Antigravity install nativo**: `steps.step_payload` es Protobuf opaco sin
+  `.proto`; `agy` exige OAuth/keyring y catálogo de modelos por red; no hay
+  oráculo hermético. decode+encode staging y roundtrip sí están verdes.
+- **Plugins WIT/WASM**: requiere `wasmtime` como dependencia nueva; host
+  JSON-RPC/stdio ya está implementado y probado.
+- **Install nativo de Codex/Qwen**: encode es staging-only; no hay comando
+  `install` ni resume oráculo en este repo (corpus y roundtrip sí verificados).
+
+Detalle en `docs/FUTURE.md` y `docs/GATES.md`.
 
 ## Decisiones tomadas (no reabrir sin pedido)
 
-- OpenCode implementado contra **v2** (`session_v2`/`session_message`/`session_part`),
-  el formato vivo verificado (420 sesiones), no contra v1 del prompt.
-- `content[]` vacío en assistant OpenCode v2: verdad en `session_part`; el
-  adaptador fusiona part `tool` → bloque `tool_call`.
-
-## Próxima acción
-
-Ninguna requerida para Fase 1. Fase 2+ solo con pedido explícito.
+- OpenCode implementado contra **v2** (`session_v2`/`session_message`/`session_part`).
+- `sqlite_family::SqliteVariant` (`OpenCodeV2`, `Kilo`, `MiMo`, `ZCode`)
+  reutiliza el esquema `session` para Kilo/MiMo/ZCode.
+- `install` solo existe para DeepSeek Harness (layout `storages/workspace.json`
+  + `sessions/<project>/<sid>/session.v4.jsonl.zstd`, atómico, `--yes`).

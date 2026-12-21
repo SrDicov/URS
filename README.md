@@ -29,7 +29,7 @@ cargo test --workspace
 
 ## Ronda 4 — quickstart ampliado
 
-Adaptadores: `pi`, `claude-code`, `opencode`, `kilo`, `fx`, `antigravity`, `deepseek`.
+Adaptadores: `pi`, `claude-code`, `codex`, `qwen`, `opencode`, `kilo`, `mimo`, `zcode`, `hermes`, `fx`, `antigravity`, `deepseek`.
 
 ```bash
 # decode (con redacción opcional de secretos; clave en URS_SECRET_KEY o --key-file)
@@ -53,8 +53,8 @@ cargo run -p urs-cli -- plugin id plugin.json
 cargo run -p urs-cli -- plugin decode plugin.json <source> --out .urs-out/plugin
 cargo run -p urs-cli -- plugin encode plugin.json .urs-out/plugin --out .urs-out/plugin-out --dry-run
 
-# fuzz determinista (10k por adaptador)
-URS_FUZZ_ITERS=10000 cargo test -p urs-core --test fuzz_external -- --nocapture
+# fuzz determinista (10k por adaptador, 12 adaptadores)
+URS_FUZZ_ITERS=10000 cargo test --release -p urs-core --test fuzz_external -- --test-threads=1
 ```
 
 Ver `docs/GATES.md` (RONDAS 1-4), `docs/STATUS.md`, `docs/FUTURE.md`.

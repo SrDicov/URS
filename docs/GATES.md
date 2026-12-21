@@ -484,3 +484,55 @@ $ cargo clippy --workspace --all-targets -- -D warnings -> limpio
   `conversations/<uuid>.db` (`GetConversationDetail: not found locally`) y
   crea una conversación nueva; `jetbox_summaries_proto.pb` no se genera en
   sesiones nuevas. Confirmado: **UNVERIFIED** (escritor Protobuf sin `.proto`).
+
+## Ronda 5 — 12 adaptadores, corpus real y resume nativo DSH
+
+Adaptadores nuevos sobre corpus real generado en sandboxes con HOME aislado:
+
+- `codex` 0.179.0 (`@openai/codex` npm): `tests/corpus/codex/rollout.jsonl`
+  (83 líneas: `session_meta`, `response_item` message/function_call/
+  function_call_output/reasoning, `event_msg`, `world_state`). Roundtrip +
+  fuzz 10k.
+- `qwen` 0.30.9 (`@qwen-code/qwen-code` npm): `tests/corpus/qwen/chat.jsonl`
+  (5 líneas: user, system permission_context_snapshot, assistant thought +
+  functionCall, tool_result error, assistant). Roundtrip + fuzz 10k.
+- `deepseek` tool session real `tests/corpus/deepseek/session-b386eae6/`
+  (`read` + tool/call + tool/result) y fix `blocks_from_message` para payload
+  `system`/`developer`.
+- `hermes`, `zcode`, `mimo` ya tenían corpus real e2e en sandbox.
+
+```text
+$ cargo test --workspace -> 50 passed; 0 failed
+$ cargo clippy --workspace --all-targets -- -D warnings -> limpio
+$ grep -rn "\.unwrap()\|\.expect(" crates/*/src | wc -l -> 0
+$ cargo audit -> exit 0
+$ cargo deny check -> advisories ok, bans ok, licenses ok, sources ok
+$ URS_FUZZ_ITERS=10000 cargo test --release -p urs-core --test fuzz_external -- --test-threads=1
+running 12 tests
+............
+test result: ok. 12 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 121.82s
+```
+
+Resume nativo DSH verificado contra `dsh --profile headless --session-id`:
+
+```text
+$ ./target/debug/urs-cli decode deepseek tests/corpus/deepseek/session-4410ca29/session.v4.jsonl.zstd --out /tmp/urs-dshtest/bundle
+$ ./target/debug/urs-cli encode deepseek /tmp/urs-dshtest/bundle --out /tmp/urs-dshtest/stage --yes
+$ ./target/debug/urs-cli install deepseek /tmp/urs-dshtest/stage --out /tmp/urs-dshtest/home/user --yes
+$ DSH_HOME=/tmp/urs-dshtest/home/user HOME=/tmp/urs-dshtest/home \
+  OPUNL_API_KEY="$KEY" DSH_TELEMETRY_DISABLED=1 \
+  pnpm -s dsh --profile headless --session-id "$SID" "Responde exactamente: reanudado"
+dsh: reasoning:
+[redacted thinking]
+reanudado
+exit=0
+```
+
+La sesión con tool calls (`session-b386eae6`) también reanudó con
+`reanudado-tool`, `exit=0`. El validador v4 exige: frame zstd 0 = solo header,
+`isSeeded:false`, `system/message` primero con `turn/step > 0`, `stream:[]` en
+`assistant/message`, y turn/step balanceados. Todo cubierto por
+`deepseek_encode_structure_valid_v4` y `roundtrip_deepseek_tool_native_shape`.
+
+Antigravity install nativo y plugins WIT/WASM siguen **UNVERIFIED** (razón
+técnica en `docs/FUTURE.md`).
