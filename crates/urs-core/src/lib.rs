@@ -6,6 +6,7 @@ pub mod antigravity;
 pub mod claude_code;
 pub mod deepseek;
 pub mod fx;
+pub mod hermes;
 pub mod kilo;
 pub mod mimo;
 pub mod opencode;

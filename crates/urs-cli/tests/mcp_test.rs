@@ -78,7 +78,7 @@ fn mcp_stdio_roundtrip_and_clean_exit() {
     assert_eq!(list["result"]["isError"], false);
     let text = list["result"]["content"][0]["text"].as_str().expect("text");
     let payload: serde_json::Value = serde_json::from_str(text).expect("payload JSON");
-    assert_eq!(payload["harnesses"].as_array().map(Vec::len), Some(9));
+    assert_eq!(payload["harnesses"].as_array().map(Vec::len), Some(10));
 
     let insp = by(4);
     assert_eq!(

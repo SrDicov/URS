@@ -1,6 +1,7 @@
 use std::path::PathBuf;
 use urs_core::antigravity::AntigravityAdapter;
 use urs_core::deepseek::DeepSeekAdapter;
+use urs_core::hermes::HermesAdapter;
 use urs_core::mimo::MiMoAdapter;
 use urs_core::opencode::OpenCodeAdapter;
 use urs_core::zcode::ZCodeAdapter;
@@ -511,5 +512,35 @@ fn roundtrip_zcode() {
     assert!(db.exists(), "zcode.db en staging");
     let (g2, _l2) = z.decode(&db).expect("re-decode zcode");
     assert_semantic_eq(&g1, &g2, "zcode roundtrip");
+    let _ = std::fs::remove_dir_all(&out);
+}
+
+#[test]
+fn roundtrip_hermes() {
+    let h = HermesAdapter::new();
+    let src = corpus("hermes/state.db");
+    let (g1, losses) = h.decode(&src).expect("decode hermes real");
+    assert!(!g1.nodes.is_empty(), "nodos reales hermes");
+    assert!(
+        g1.nodes.iter().any(|n| n.kind == Kind::ToolResult),
+        "tool_result real presente"
+    );
+    assert!(
+        g1.nodes
+            .iter()
+            .flat_map(|n| n.content.iter())
+            .any(|c| c.block_type == "tool_call" && c.tool.as_deref() == Some("read_file")),
+        "tool_call read_file real presente"
+    );
+    assert!(
+        !losses.losses.is_empty(),
+        "metadata de sesion/reasoning contado"
+    );
+    let out = tmpdir("hermes");
+    h.encode(&g1, &out).expect("encode hermes staging");
+    let db = out.join("state.db");
+    assert!(db.exists(), "state.db en staging");
+    let (g2, _l2) = h.decode(&db).expect("re-decode hermes");
+    assert_semantic_eq(&g1, &g2, "hermes roundtrip");
     let _ = std::fs::remove_dir_all(&out);
 }
