@@ -4,6 +4,8 @@ use std::path::PathBuf;
 use urs_core::antigravity::AntigravityAdapter;
 use urs_core::claude_code::ClaudeCodeAdapter;
 use urs_core::deepseek::DeepSeekAdapter;
+use urs_core::fx::FxAdapter;
+use urs_core::kilo::KiloAdapter;
 use urs_core::opencode::OpenCodeAdapter;
 use urs_core::pi::PiAdapter;
 use urs_core::{Adapter, UrsError};
@@ -12,12 +14,14 @@ fuzz_target!(|data: &[u8]| {
     if data.is_empty() {
         return;
     }
-    let sel = data[0] % 5;
+    let sel = data[0] % 7;
     let payload = &data[1..];
     let ext = match sel {
         0..=2 => "jsonl",
         3 => "db",
-        _ => "zstd",
+        4 => "zstd",
+        5 => "db",
+        _ => "jsonl",
     };
     let path: PathBuf = std::env::temp_dir().join(format!(
         "urs-fuzz-libfuzzer-{}.{ext}",
@@ -31,7 +35,9 @@ fuzz_target!(|data: &[u8]| {
         1 => &ClaudeCodeAdapter::new(),
         2 => &AntigravityAdapter::new(),
         3 => &OpenCodeAdapter::new(),
-        _ => &DeepSeekAdapter::new(),
+        4 => &DeepSeekAdapter::new(),
+        5 => &KiloAdapter::new(),
+        _ => &FxAdapter::new(),
     };
     let _: Result<_, UrsError> = adapter.decode(&path);
 });
