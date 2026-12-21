@@ -470,3 +470,17 @@ workspace.json: path=/mnt/disk/Proyectos/deepseek-harness title=deepseek-harness
 $ cargo test --workspace -> 39 passed; 0 failed
 $ cargo clippy --workspace --all-targets -- -D warnings -> limpio
 ```
+
+### P4 — corroboración del bloqueo (subagente, solo lectura)
+
+- `agy` v1.6.1 (ELF Go 369 MB, sha256 `93a2c733…899a57`); token vive en el
+  keyring vía DBUS, no en `HOME`. En `ubuntu:24.04` limpio sin DBUS pide OAuth
+  interactivo y sale con `authentication timed out`.
+- `docker run --rm --network none ... agy conversations list` sí funciona
+  (lee `conversations/*.db`); pero `-c -p` offline falla con
+  `unknown model key MODEL_PLACEHOLDER_M318: model not found` (catálogo vía
+  `loadCodeAssist`, requiere red).
+- Sembrar solo `brain/<uuid>/.../transcript.jsonl` no basta: `agy` busca
+  `conversations/<uuid>.db` (`GetConversationDetail: not found locally`) y
+  crea una conversación nueva; `jetbox_summaries_proto.pb` no se genera en
+  sesiones nuevas. Confirmado: **UNVERIFIED** (escritor Protobuf sin `.proto`).
