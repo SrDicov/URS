@@ -9,6 +9,8 @@ pub mod fx;
 pub mod kilo;
 pub mod opencode;
 pub mod pi;
+pub mod plugin;
+pub mod secrets;
 pub mod sqlite_family;
 
 use serde::{Deserialize, Serialize};
