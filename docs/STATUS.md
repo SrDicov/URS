@@ -5,7 +5,10 @@
 - `ENV.md`: inventario verificado (skills, MCPs, subagentes, bins, sistema).
 - `SPEC.md`: congelado — 5 `Kind`, `CanonicalNode`, `LossAccounting`, `trait Adapter`.
 - `cargo build --workspace`: 0 warnings.
-- `cargo test --workspace`: **17 pass / 0 fail**.
+- `cargo test --workspace`: **23 pass / 0 fail** (17 MVP + 5 fuzz + 1 regresión audit).
+- Auditoría adversarial (`AUDIT.md`): fuzz 50k iter (10k/adaptador) 0 panic;
+  cargo-fuzz ASan 10k runs 0 crash; CVE SQLite cerrado; panic UTF-8 en `parse_iso_ms` corregido;
+  unwrap/expect en `src` = 0. Evidencia en `audit_baseline.txt` y `docs/GATES.md`.
 - Tests de gate: `roundtrip_claude_code`, `roundtrip_pi`, `roundtrip_opencode`,
   `cross_harness_loss_is_explicit`, `no_silent_loss`, `dry_run_no_mutation`.
 - CLI: `decode`, `encode --dry-run|--yes`, `inspect`, `--help` funcionales.

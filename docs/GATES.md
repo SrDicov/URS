@@ -199,3 +199,38 @@ $ grep -rn "\.unwrap()" crates/urs-core/src crates/urs-cli/src  ->  0
 ```
 
 Decisión: **gate Fase 1 VERDE, 10/10 criterios cumplidos**.
+
+## Auditoría adversarial — RONDA 1 (2026-12-21)
+
+Marco: `AUDIT.md`. Baseline: `audit_baseline.txt` (17 tests, clippy limpio, corpus 13 archivos / 4.28 MB, unwrap/expect=2).
+
+Hallazgos y fixes:
+1. [MEDIUM] RUSTSEC-2026-0459 / CVE-2026-119375 en `libsqlite3-sys 0.30.1` (rusqlite 0.32.1).
+   Fix: `rusqlite 0.32 -> 0.41.1` (`libsqlite3-sys 0.39.1`, SQLite 3.54.1). `cargo audit` exit 0; `cargo deny check` advisories ok.
+2. [HIGH DoS] Panic en `pi.rs:38` `parse_iso_ms`: slice `s[a..b]` por índice de bytes sobre UTF-8
+   multibyte -> "not a char boundary". Hallado por fuzz `antigravity` iter 4527
+   (repro `tests/corpus/fuzz/antigravity-4527.jsonl`). CWE-20/CWE-129.
+   Fix: `s.get(a..b)` + `s.get(20..)` en frac. Regresión `antigravity_multibyte_timestamp_no_panic`.
+3. [LOW] 2 `expect()` en `deepseek.rs` (stdout/stdin piped) -> `UrsError::Schema`.
+   `grep -rn "\.unwrap()\|\.expect(" crates/*/src` = 0.
+4. [MEDIUM] zstd `read_to_end` sin tope -> cap 512 MiB + kill (anti decompression-bomb) en `zstd_decompress`.
+5. [config] `deny.toml` ausente -> allowlist licencias; `cargo deny check` todo ok.
+
+L4 fuzz:
+- Determinista sin deps (`tests/fuzz_external.rs`): **10.000 iter/adaptador = 50.000 total, 0 panic**
+  (claude ok=3872/err=6128, pi 3966/6034, antigravity 3941/6059, opencode 2076/7924, deepseek 27/9973).
+- `cargo +nightly fuzz run fuzz_external -- -runs=10000`: **10.000 runs, 0 crashes, 2 s, exit 0** (ASan).
+- Sanitizers: ASan vía cargo-fuzz; UBSan no es default. Crate con **0 bloques `unsafe`**.
+
+```text
+$ cargo test --workspace   -> 23 passed; 0 failed (17 previos + 5 fuzz + 1 regresion)
+$ cargo clippy --workspace --all-targets -- -D warnings -> limpio
+$ cargo audit              -> exit 0
+$ cargo deny check         -> advisories ok, bans ok, licenses ok, sources ok
+$ grep -rn "\.unwrap()\|\.expect(" crates/*/src | wc -l -> 0
+$ cargo run -q -p urs-cli -- decode antigravity tests/corpus/fuzz/antigravity-4527.jsonl -> nodes=117 losses=23 (sin panic)
+```
+
+Verificación de honestidad: `roundtrip_antigravity` y `roundtrip_deepseek` usan
+`assert_semantic_eq` (`cross_fase3.rs:17-35`), que compara `kind`, `actor_role` y bloques
+(`block_type`, `text`, `call_id`, `tool`), no solo `node_count`.
