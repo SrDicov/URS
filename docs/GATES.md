@@ -165,3 +165,37 @@ Caveats honestos:
   un nativo que `agy -c` reanude exige Protobuf real + summaries, Fase 3 completa.
 - DSH encode no registra en `workspace.json` (install real con app cerrada fria).
 - CLI verificado: decode antigravity nodes=117; encode deepseek -> decode nodes=118 (+system fijo).
+
+## Auditoría de aceptación — Fase 0/1 (2026-12-20, RONDA 10)
+
+Verificación contra disco de los 10 criterios del objetivo, sin cambios de código:
+
+| # | Criterio | Evidencia |
+|---|---|---|
+| 1 | ENV.md inventario verificado | `ENV.md` (skills/MCPs/subagentes/bins/sistema) |
+| 2 | SPEC.md congelado | `SPEC.md`: 5 `Kind`, `CanonicalNode`, `LossAccounting`, `trait Adapter` |
+| 3 | `cargo build --workspace` sin warnings | `cargo build --workspace 2>&1 \| grep -c warning` → `0` |
+| 4 | Suite con 6 tests exigidos | ver bloque abajo (17 pass / 0 fail) |
+| 5 | 3 sesiones reales por harness | Claude 3, Pi 3, OpenCode 3 (`tests/corpus/`) |
+| 6 | CLI decode/encode/inspect | decode claude=4 nodos, inspect, encode `--dry-run`=4; pi=34; opencode=12 |
+| 7 | GATES Fase 0/1 con evidencia | secciones Fase 0 y Fase 1 de este archivo |
+| 8 | FUTURE.md diferido | `docs/FUTURE.md` (vault, provider_state, Fases 2-4) |
+| 9 | commits por hito | `git log --oneline` (workspace, 3 adaptadores, corpus, tests) |
+| 10 | `git status` limpio | `git status --short` sin salida |
+
+```text
+$ cargo test --workspace 2>&1 | grep -E "Running |^test result"
+tests/adversarial.rs        3 passed
+tests/cross_fase3.rs        5 passed
+tests/roundtrip_all.rs      5 passed   # roundtrip_claude_code, roundtrip_opencode,
+                                        # cross_harness_loss_is_explicit,
+                                        # no_silent_loss, dry_run_no_mutation
+tests/roundtrip_pi.rs       3 passed   # roundtrip_pi, no_silent_loss_thinking_counted,
+                                        # encode_never_writes_source
+unittests lib               1 passed
+=> 17 passed; 0 failed
+$ cargo run -q -p urs-cli -- --help   # decode/encode/inspect documentados
+$ grep -rn "\.unwrap()" crates/urs-core/src crates/urs-cli/src  ->  0
+```
+
+Decisión: **gate Fase 1 VERDE, 10/10 criterios cumplidos**.
