@@ -7,6 +7,7 @@ use urs_core::deepseek::DeepSeekAdapter;
 use urs_core::fx::FxAdapter;
 use urs_core::kilo::KiloAdapter;
 use urs_core::mimo::MiMoAdapter;
+use urs_core::zcode::ZCodeAdapter;
 use urs_core::opencode::OpenCodeAdapter;
 use urs_core::pi::PiAdapter;
 use urs_core::{Adapter, UrsError};
@@ -15,7 +16,7 @@ fuzz_target!(|data: &[u8]| {
     if data.is_empty() {
         return;
     }
-    let sel = data[0] % 8;
+    let sel = data[0] % 9;
     let payload = &data[1..];
     let ext = match sel {
         0..=2 => "jsonl",
@@ -23,6 +24,7 @@ fuzz_target!(|data: &[u8]| {
         4 => "zstd",
         5 => "db",
         6 => "db",
+        7 => "db",
         _ => "jsonl",
     };
     let path: PathBuf = std::env::temp_dir().join(format!(
@@ -40,6 +42,7 @@ fuzz_target!(|data: &[u8]| {
         4 => &DeepSeekAdapter::new(),
         5 => &KiloAdapter::new(),
         6 => &MiMoAdapter::new(),
+        7 => &ZCodeAdapter::new(),
         _ => &FxAdapter::new(),
     };
     let _: Result<_, UrsError> = adapter.decode(&path);

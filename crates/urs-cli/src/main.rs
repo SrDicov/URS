@@ -11,11 +11,12 @@ use urs_core::mimo::MiMoAdapter;
 use urs_core::opencode::OpenCodeAdapter;
 use urs_core::pi::PiAdapter;
 use urs_core::plugin::PluginAdapter;
+use urs_core::zcode::ZCodeAdapter;
 use urs_core::{Adapter, CanonicalGraph, LossAccounting, read_graph, write_graph};
 
 const HELP: &str = "urs — Unified Resumable Session
 uso:
-  urs decode <pi|claude-code|opencode|kilo|mimo|fx|antigravity|deepseek> <session-path> --out <urs-dir> [--redact-secrets] [--key-file F]
+  urs decode <pi|claude-code|opencode|kilo|mimo|zcode|fx|antigravity|deepseek> <session-path> --out <urs-dir> [--redact-secrets] [--key-file F]
   urs encode <harness> <urs-dir> --out <native-out> [--dry-run|--yes] [--unredact] [--key-file F]
   urs inspect <urs-dir>
   urs unredact <urs-dir> --out <urs-dir-out> [--key-file F]
@@ -71,6 +72,7 @@ fn main() {
                 "opencode" => OpenCodeAdapter::new().decode(&src),
                 "kilo" => KiloAdapter::new().decode(&src),
                 "mimo" => MiMoAdapter::new().decode(&src),
+                "zcode" => ZCodeAdapter::new().decode(&src),
                 "fx" => FxAdapter::new().decode(&src),
                 "antigravity" => AntigravityAdapter::new().decode(&src),
                 "deepseek" => DeepSeekAdapter::new().decode(&src),
@@ -286,6 +288,7 @@ fn main() {
                         "opencode" => OpenCodeAdapter::new().encode(&graph, &out),
                         "kilo" => KiloAdapter::new().encode(&graph, &out),
                         "mimo" => MiMoAdapter::new().encode(&graph, &out),
+                        "zcode" => ZCodeAdapter::new().encode(&graph, &out),
                         "fx" => FxAdapter::new().encode(&graph, &out),
                         "antigravity" => AntigravityAdapter::new().encode(&graph, &out),
                         "deepseek" => DeepSeekAdapter::new().encode(&graph, &out),

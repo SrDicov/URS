@@ -3,6 +3,7 @@ use urs_core::antigravity::AntigravityAdapter;
 use urs_core::deepseek::DeepSeekAdapter;
 use urs_core::mimo::MiMoAdapter;
 use urs_core::opencode::OpenCodeAdapter;
+use urs_core::zcode::ZCodeAdapter;
 use urs_core::{Adapter, CanonicalGraph, Kind};
 
 fn corpus(rel: &str) -> PathBuf {
@@ -484,5 +485,31 @@ fn roundtrip_mimo() {
     assert!(db.exists(), "mimo.db en staging");
     let (g2, _l2) = m.decode(&db).expect("re-decode mimo");
     assert_semantic_eq(&g1, &g2, "mimo roundtrip");
+    let _ = std::fs::remove_dir_all(&out);
+}
+
+#[test]
+fn roundtrip_zcode() {
+    let z = ZCodeAdapter::new();
+    let src = corpus("zcode/zcode.db");
+    let (g1, losses) = z.decode(&src).expect("decode zcode real");
+    assert!(!g1.nodes.is_empty(), "nodos reales zcode");
+    assert!(
+        losses.losses.iter().any(|l| l.field == "reasoning_block"),
+        "reasoning contado"
+    );
+    assert!(
+        g1.nodes
+            .iter()
+            .flat_map(|n| n.content.iter())
+            .any(|c| c.block_type == "tool_call" && c.tool.as_deref() == Some("Read")),
+        "tool_call Read real presente"
+    );
+    let out = tmpdir("zcode");
+    z.encode(&g1, &out).expect("encode zcode staging");
+    let db = out.join("zcode.db");
+    assert!(db.exists(), "zcode.db en staging");
+    let (g2, _l2) = z.decode(&db).expect("re-decode zcode");
+    assert_semantic_eq(&g1, &g2, "zcode roundtrip");
     let _ = std::fs::remove_dir_all(&out);
 }

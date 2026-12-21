@@ -13,6 +13,7 @@ pub mod pi;
 pub mod plugin;
 pub mod secrets;
 pub mod sqlite_family;
+pub mod zcode;
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;

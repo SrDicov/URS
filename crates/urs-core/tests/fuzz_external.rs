@@ -1,4 +1,4 @@
-//! Fuzz determinista sin dependencias (L4) sobre los 8 parsers de input externo.
+//! Fuzz determinista sin dependencias (L4) sobre los 9 parsers de input externo.
 //!
 //! Muta el corpus real y exige `Ok`/`Err` tipado, nunca panic. El numero de
 //! iteraciones se controla con `URS_FUZZ_ITERS` (por defecto 128 para CI;
@@ -15,6 +15,7 @@ use urs_core::kilo::KiloAdapter;
 use urs_core::mimo::MiMoAdapter;
 use urs_core::opencode::OpenCodeAdapter;
 use urs_core::pi::PiAdapter;
+use urs_core::zcode::ZCodeAdapter;
 
 fn corpus(rel: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!("../../tests/corpus/{rel}"))
@@ -216,5 +217,15 @@ fn fuzz_mimo() {
         "mimo/mimo.db",
         "db",
         0x325F_C71D_2B3E_4A91,
+    );
+}
+
+#[test]
+fn fuzz_zcode() {
+    run_fuzz(
+        &ZCodeAdapter::new(),
+        "zcode/zcode.db",
+        "db",
+        0x6A3F_91C2_7D5B_4E08,
     );
 }
